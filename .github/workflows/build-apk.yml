@@ -1,0 +1,130 @@
+name: Build Blip Notes APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Create the Android project
+        run: |
+          mkdir -p android/app/src/main/{assets,java/com/rawdev/blip,res/drawable}
+          cp index.html android/app/src/main/assets/index.html
+          cd android
+          # bundle the font so the app works offline
+          if curl -fsSL -o app/src/main/assets/outfit.ttf 'https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf'; then
+            sed -i "s#<link href=\"https://fonts.googleapis.com[^>]*>#<style>@font-face{font-family:Outfit;src:url(outfit.ttf);font-weight:100 900}</style>#" app/src/main/assets/index.html
+          fi
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'Blip'
+          include ':app'
+          EOF
+          echo "plugins { id 'com.android.application' version '8.7.3' apply false }" > build.gradle
+          echo "android.useAndroidX=true" > gradle.properties
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'com.rawdev.blip'
+            compileSdk 34
+            defaultConfig { applicationId 'com.rawdev.blip'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.VIBRATE"/>
+            <application android:label="Blip Notes" android:icon="@drawable/ic"
+                android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize"
+                  android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/res/drawable/ic.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#000000" android:pathData="M0,0h108v108h-108z"/>
+            <path android:fillColor="#F08056" android:pathData="M26,24h56v22h-56z"/>
+            <path android:fillColor="#F8D548" android:pathData="M26,44h56v22h-56z"/>
+            <path android:fillColor="#A9D86E" android:pathData="M26,64h56v20h-56z"/>
+          </vector>
+          EOF
+          cat > app/src/main/java/com/rawdev/blip/MainActivity.java <<'EOF'
+          package com.rawdev.blip;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.webkit.*;
+          import androidx.webkit.WebViewAssetLoader;
+
+          public class MainActivity extends Activity {
+            private WebView web;
+            private ValueCallback<Uri[]> pick;
+
+            @Override protected void onCreate(Bundle state) {
+              super.onCreate(state);
+              getWindow().setStatusBarColor(Color.BLACK);
+              getWindow().setNavigationBarColor(Color.BLACK);
+              web = new WebView(this);
+              web.setBackgroundColor(Color.BLACK);
+              web.getSettings().setJavaScriptEnabled(true);
+              web.getSettings().setDomStorageEnabled(true);
+              web.getSettings().setTextZoom(100);
+              final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                  .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
+              web.setWebViewClient(new WebViewClient() {
+                @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                  return loader.shouldInterceptRequest(r.getUrl());
+                }
+              });
+              web.setWebChromeClient(new WebChromeClient() {
+                @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                  if (pick != null) pick.onReceiveValue(null);
+                  pick = cb;
+                  startActivityForResult(p.createIntent(), 1);
+                  return true;
+                }
+              });
+              setContentView(web);
+              web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+            }
+
+            @Override protected void onActivityResult(int req, int res, Intent data) {
+              if (req == 1 && pick != null) {
+                pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+                pick = null;
+              }
+            }
+
+            @Override public void onBackPressed() {
+              if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+            }
+          }
+          EOF
+      - name: Compile
+        run: cd android && gradle assembleDebug --no-daemon
+      - name: Publish the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk BlipNotes.apk
+          gh release create "v${{ github.run_number }}" BlipNotes.apk --title "Blip Notes v${{ github.run_number }}" --notes "Install BlipNotes.apk"
