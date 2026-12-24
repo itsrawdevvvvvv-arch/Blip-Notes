@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import java.io.File
 
@@ -36,34 +37,69 @@ object Cfg {
     var radius by mutableStateOf(32f)
     var overlap by mutableStateOf(54f)
     var height by mutableStateOf(150f)
+    var textSize by mutableStateOf(19f)
+    var titleSize by mutableStateOf(58f)
+    var titleWeight by mutableStateOf(400f)
     var accent by mutableStateOf(Color.White)
     var bg by mutableStateOf(Color.Black)
-    var photo by mutableStateOf(0)
+    var pattern by mutableStateOf(0)
+    var ruled by mutableStateOf(false)
+    var speed by mutableStateOf(1f)
+    var vibrate by mutableStateOf(true)
+    var numbers by mutableStateOf(true)
+    var labels by mutableStateOf(true)
     var font by mutableStateOf(0)
+    var photo by mutableStateOf(0)
+    var custom by mutableStateOf<FontFamily?>(null)
+    private val defaults = listOf(Color(0xFFF08056), Color(0xFFF8D548), Color(0xFFA9D86E), Color(0xFF94B9EE), Color(0xFFF6ECC9))
 
     fun load(p: SharedPreferences) {
         prefs = p
         name = p.getString("name", name)!!
-        font = p.getInt("font", 0)
-        p.getString("cards", null)?.split(",")?.map { Color(it.toInt()) }?.let { Cards.clear(); Cards.addAll(it) }
         bio = p.getString("bio", bio)!!
         radius = p.getFloat("radius", radius)
         overlap = p.getFloat("overlap", overlap)
         height = p.getFloat("height", height)
+        textSize = p.getFloat("textSize", textSize)
+        titleSize = p.getFloat("titleSize", titleSize)
+        titleWeight = p.getFloat("titleWeight", titleWeight)
         accent = Color(p.getInt("accent", accent.toArgb()))
         bg = Color(p.getInt("bg", bg.toArgb()))
+        pattern = p.getInt("pattern", 0)
+        ruled = p.getBoolean("ruled", false)
+        speed = p.getFloat("speed", 1f)
+        vibrate = p.getBoolean("vibrate", true)
+        numbers = p.getBoolean("numbers", true)
+        labels = p.getBoolean("labels", true)
+        font = p.getInt("font", 0)
+        p.getString("cards", null)?.split(",")?.map { Color(it.toInt()) }?.let { Cards.clear(); Cards.addAll(it) }
     }
 
     fun save() = prefs.edit().putString("name", name).putString("bio", bio).putFloat("radius", radius)
-        .putFloat("overlap", overlap).putFloat("height", height)
-        .putInt("font", font).putString("cards", Cards.joinToString(",") { it.toArgb().toString() })
-        .putInt("accent", accent.toArgb()).putInt("bg", bg.toArgb()).apply()
+        .putFloat("overlap", overlap).putFloat("height", height).putFloat("textSize", textSize)
+        .putFloat("titleSize", titleSize).putFloat("titleWeight", titleWeight)
+        .putInt("accent", accent.toArgb()).putInt("bg", bg.toArgb()).putInt("pattern", pattern)
+        .putBoolean("ruled", ruled).putFloat("speed", speed).putBoolean("vibrate", vibrate)
+        .putBoolean("numbers", numbers).putBoolean("labels", labels).putInt("font", font)
+        .putString("cards", Cards.joinToString(",") { it.toArgb().toString() }).apply()
+
+    fun loadFont(file: File): Boolean = try {
+        android.graphics.Typeface.Builder(file).build()!!
+        custom = FontFamily(androidx.compose.ui.text.font.Font(file))
+        true
+    } catch (e: Throwable) { false }
+
+    fun reset() {
+        radius = 32f; overlap = 54f; height = 150f; textSize = 19f; titleSize = 58f; titleWeight = 400f
+        accent = Color.White; bg = Color.Black; pattern = 0; ruled = false; speed = 1f
+        vibrate = true; numbers = true; labels = true; font = 0
+        Cards.clear(); Cards.addAll(defaults); save()
+    }
 }
 
 @Composable
 fun TabIcon(kind: Int, selected: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).background(if (selected) Cfg.accent else Color.Transparent)
-        .clickable(onClick = onClick), Alignment.Center) {
+    Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick), Alignment.Center) {
         val color = if (selected) Color.Black else Color.White
         Canvas(Modifier.size(22.dp)) {
             val u = size.width / 24
@@ -88,7 +124,7 @@ private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }, Arrangement.SpaceBetween) {
             Text(title, style = style(18)); Text(if (open) "−" else "+", style = style(18, Color.Gray))
         }
-        if (open) content()
+        if (open) Column(Modifier.rise(0, from = .92f)) { content() }
     }
 }
 
@@ -129,8 +165,8 @@ fun Profile(store: Store) {
             BitmapFactory.decodeFile(file.path, small)?.asImageBitmap()
         }
     }
-    Text("Profile", style = style(58))
-    Column(Modifier.padding(vertical = 22.dp).fillMaxWidth().clip(RoundedCornerShape(Cfg.radius.dp))
+    Text("Profile", style = style(Cfg.titleSize.toInt(), weight = Cfg.titleWeight.toInt()), modifier = Modifier.cascade(0))
+    Column(Modifier.cascade(1).padding(vertical = 22.dp).fillMaxWidth().clip(RoundedCornerShape(Cfg.radius.dp))
         .background(Brush.linearGradient(listOf(Color.White, Cfg.accent))).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(128.dp).clip(CircleShape).background(Ink).clickable { picker.launch("image/*") }, Alignment.Center) {
             if (photo != null) Image(photo, "Profile photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -142,7 +178,8 @@ fun Profile(store: Store) {
         Text("${store.notes.size} notes, ${store.notes.count { it.pinned }} pinned, ${store.tasks.count { it.done }} tasks done",
             style = style(14, Ink, 500), modifier = Modifier.padding(top = 16.dp))
     }
-    Group("Colours") {
+    if (photo != null) Text("Remove photo", style = style(14, Color.Gray), modifier = Modifier.cascade(2).clickable { file.delete(); Cfg.photo++ }.padding(bottom = 12.dp))
+    Box(Modifier.cascade(3)) { Group("Colours") {
         Swatches("Accent", listOf(Color.White) + Cards.take(4), Cfg.accent) { Cfg.accent = it }
         var paste by remember { mutableStateOf("") }
         var status by remember { mutableStateOf("Import") }
@@ -156,17 +193,53 @@ fun Profile(store: Store) {
             }
             Pill(status, true) { status = if (importPalette(paste)) "Applied" else "Invalid JSON" }
         }
+        Choice("Pattern", listOf("Dots" to 0, "Lines" to 1, "Plain" to 2), Cfg.pattern) { Cfg.pattern = it }
         Swatches("Background", listOf(Color.Black, Color(0xFF0B1024), Color(0xFF08170F), Color(0xFF180B1B)), Cfg.bg) { Cfg.bg = it }
     }
-    Group("Typography") {
-        Row(Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            listOf("Modern", "Serif", "Mono", "Hand").forEachIndexed { i, n -> Pill(n, Cfg.font == i) { Cfg.font = i; Cfg.save() } }
-        }
     }
-    Group("Layout") {
+    Box(Modifier.cascade(4)) { Group("Layout") {
         Range("Rounded corners", Cfg.radius, 6f..48f) { Cfg.radius = it }
-        Range("Card stacking", Cfg.overlap, -14f..54f) { Cfg.overlap = it }
+        Range("Card stacking (left gives gaps)", Cfg.overlap, -14f..54f) { Cfg.overlap = it }
         Range("Card height", Cfg.height, 130f..200f) { Cfg.height = it }
+        Choice("Timeline numbers", listOf("Show" to true, "Hide" to false), Cfg.numbers) { Cfg.numbers = it }
+        Choice("Folder labels", listOf("Show" to true, "Hide" to false), Cfg.labels) { Cfg.labels = it }
+    } }
+    Box(Modifier.cascade(5)) { Group("Typography") {
+        Choice("Font", listOf("Modern" to 0, "Serif" to 1, "Mono" to 2, "Hand" to 3, "System" to 4, "Imported" to 5), Cfg.font) { Cfg.font = it }
+        Range("Title size", Cfg.titleSize, 36f..72f) { Cfg.titleSize = it }
+        Range("Title weight", Cfg.titleWeight, 300f..700f) { Cfg.titleWeight = it }
+        var note by remember { mutableStateOf("Import a font file") }
+        val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) {
+                val target = File(context.filesDir, "font_new")
+                context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } }
+                if (Cfg.loadFont(target)) {
+                    val kept = File(context.filesDir, "font")
+                    target.copyTo(kept, overwrite = true)
+                    Cfg.loadFont(kept); Cfg.font = 5; Cfg.save()
+                } else note = "That file is not a font"
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Pill(note, false) { fontPicker.launch("*/*") }
+    } }
+    Box(Modifier.cascade(6)) { Group("Editor") {
+        Range("Text size", Cfg.textSize, 15f..26f) { Cfg.textSize = it }
+        Choice("Paper", listOf("Plain" to false, "Ruled" to true), Cfg.ruled) { Cfg.ruled = it }
+    } }
+    Box(Modifier.cascade(7)) { Group("Motion and feel") {
+        Choice("Animation speed", listOf("Fast" to .7f, "Normal" to 1f, "Slow" to 1.4f), Cfg.speed) { Cfg.speed = it }
+        Choice("Vibration", listOf("On" to true, "Off" to false), Cfg.vibrate) { Cfg.vibrate = it }
+    } }
+    Box(Modifier.cascade(8)) { Group("Voice typing") { VoiceSettings() } }
+    Box(Modifier.cascade(8)) { Pill("Reset look to default", false) { Cfg.reset() } }
+}
+
+@Composable
+private fun <T> Choice(label: String, options: List<Pair<String, T>>, current: T, set: (T) -> Unit) {
+    Text(label, style = style(14, Color.Gray), modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+        options.forEach { (name, value) -> Pill(name, value == current) { set(value); Cfg.save() } }
     }
 }
 

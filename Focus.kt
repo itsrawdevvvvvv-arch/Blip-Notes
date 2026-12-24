@@ -94,14 +94,14 @@ private fun clock(ms: Long) = "%02d:%02d".format(ms / 60000, ms / 1000 % 60)
 @Composable
 fun ClockPage() {
     var mode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
-    Text("Clock", style = style(58))
-    Row(Modifier.padding(vertical = 22.dp), Arrangement.spacedBy(8.dp)) {
+    Text("Clock", style = style(Cfg.titleSize.toInt(), weight = Cfg.titleWeight.toInt()), modifier = Modifier.cascade(0))
+    Row(Modifier.cascade(1).padding(vertical = 22.dp), Arrangement.spacedBy(8.dp)) {
         listOf("Timer", "Stopwatch", "Goals").forEachIndexed { i, t -> Pill(t, mode == i) { mode = i } }
     }
     AnimatedContent(mode, label = "clock", transitionSpec = {
         (scaleIn(spring(.6f, 300f), .7f) + fadeIn()) togetherWith (scaleOut(targetScale = 1.15f) + fadeOut(tween(150)))
     }) { m ->
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.cascade(2).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             when (m) { 0 -> Timer(); 1 -> Stopwatch(); else -> GoalList() }
         }
     }
@@ -130,30 +130,43 @@ private fun Timer() {
             delay(200)
         }
     }
-    Ring(Watch.left.toFloat() / Watch.total, clock(Watch.left + 999))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(1, 5, 15, 25).forEach { min ->
-            Pill("${min}m", Watch.total == min * 60_000L) {
-                Goals.cancel(context, 1); Watch.counting = false; Watch.total = min * 60_000L; Watch.left = Watch.total
+    val idle = !Watch.counting && Watch.left == Watch.total
+    var preset by remember { mutableStateOf(0) }
+    fun set(ms: Long) { Watch.total = ms; Watch.left = ms }
+    AnimatedContent(idle, label = "timer", transitionSpec = {
+        (scaleIn(spring(.65f, 260f), .6f) + fadeIn()) togetherWith (scaleOut(tween(ms(220)), 1.2f) + fadeOut(tween(ms(180))))
+    }) { picking ->
+        if (picking) key(preset) {
+            val seconds = Watch.total / 1000
+            val part = remember { intArrayOf((seconds / 3600).toInt(), (seconds / 60 % 60).toInt(), (seconds % 60).toInt()) }
+            fun apply() = set((part[0] * 3600L + part[1] * 60 + part[2]) * 1000)
+            WheelBox {
+                listOf(24 to "h", 60 to "m", 60 to "s").forEachIndexed { i, (count, unit) ->
+                    Wheel(List(count) { "%02d".format(it) }, part[i]) { part[i] = it; apply() }
+                    Text(unit, style = style(16, Color.Gray))
+                }
             }
-        }
+        } else Ring(Watch.left.toFloat() / maxOf(1L, Watch.total), clock(Watch.left + 999))
+    }
+    if (idle) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(1, 5, 15, 25).forEach { min -> Pill("${min}m", Watch.total == min * 60_000L) { set(min * 60_000L); preset++ } }
     }
     Spacer(Modifier.height(14.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Pill("+1 min", false) {
-            Watch.total += 60_000; Watch.left += 60_000
-            if (Watch.counting) { Watch.endsAt += 60_000; Goals.schedule(context, 1, "Timer finished", System.currentTimeMillis() + Watch.left) }
-        }
         Pill(if (Watch.counting) "Pause" else "Start", true) {
             if (Watch.counting) { Watch.counting = false; Goals.cancel(context, 1) }
-            else {
+            else if (Watch.total > 0) {
                 if (Watch.left == 0L) Watch.left = Watch.total
                 Watch.endsAt = SystemClock.elapsedRealtime() + Watch.left
                 Watch.counting = true
                 Goals.schedule(context, 1, "Timer finished", System.currentTimeMillis() + Watch.left)
             }
         }
-        Pill("Reset", false) { Watch.counting = false; Watch.left = Watch.total; Goals.cancel(context, 1) }
+        if (!idle) Pill("+1 min", false) {
+            Watch.total += 60_000; Watch.left += 60_000
+            if (Watch.counting) { Watch.endsAt += 60_000; Goals.schedule(context, 1, "Timer finished", System.currentTimeMillis() + Watch.left) }
+        }
+        if (!idle) Pill("Reset", false) { Watch.counting = false; Watch.left = Watch.total; Goals.cancel(context, 1) }
     }
 }
 
@@ -183,6 +196,10 @@ private fun Stopwatch() {
 private fun GoalList() {
     val context = LocalContext.current
     var title by remember { mutableStateOf("") }
+    val start = remember { Calendar.getInstance() }
+    var hour by remember { mutableStateOf(start.get(Calendar.HOUR)) }
+    var minute by remember { mutableStateOf(start.get(Calendar.MINUTE)) }
+    var half by remember { mutableStateOf(start.get(Calendar.AM_PM)) }
     var daily by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf(Goals.load(context)) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -191,21 +208,24 @@ private fun GoalList() {
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color(0xFF1D1D1D)).padding(20.dp)) {
         Field(title, "What is your goal?", style(18), Modifier.fillMaxWidth()) { title = it.take(60) }
     }
+    WheelBox {
+        Wheel(List(12) { if (it == 0) "12" else "$it" }, hour) { hour = it }
+        Text(":", style = style(28))
+        Wheel(List(60) { "%02d".format(it) }, minute) { minute = it }
+        Wheel(listOf("AM", "PM"), half) { half = it }
+    }
     Row(Modifier.padding(vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
         Pill("Repeat daily", daily) { daily = !daily }
-        Pill("Set time", true) {
-            val now = Calendar.getInstance()
-            TimePickerDialog(context, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, h, m ->
-                val t = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, m); set(Calendar.SECOND, 0) }
-                if (t.timeInMillis <= System.currentTimeMillis()) t.add(Calendar.DATE, 1)
-                val g = Goal((System.currentTimeMillis() / 1000).toInt(), title.trim().ifEmpty { "Your goal" }, t.timeInMillis, daily)
-                keep(list + g); Goals.schedule(context, g.id, g.title, g.at); title = ""
-            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), false).show()
+        Pill("Set reminder", true) {
+            val t = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, hour + half * 12); set(Calendar.MINUTE, minute); set(Calendar.SECOND, 0) }
+            if (t.timeInMillis <= System.currentTimeMillis()) t.add(Calendar.DATE, 1)
+            val g = Goal((System.currentTimeMillis() / 1000).toInt(), title.trim().ifEmpty { "Your goal" }, t.timeInMillis, daily)
+            keep(list + g); Goals.schedule(context, g.id, g.title, g.at); title = ""
         }
     }
     list.sortedBy { it.at }.forEachIndexed { i, g ->
         key(g.id) {
-            Row(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(Cfg.radius.dp)).background(Cards[i % Cards.size]).padding(20.dp),
+            Row(Modifier.rise(i).padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(Cfg.radius.dp)).background(Cards[i % Cards.size]).padding(20.dp),
                 Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(g.title, style = style(21, Ink, 500))

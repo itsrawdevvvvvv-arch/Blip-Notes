@@ -30,6 +30,49 @@ jobs:
           cp *.kt android/app/src/main/java/com/rawdev/blip/
           cd android
           curl -fsSL -o app/src/main/res/font/outfit.ttf 'https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf'
+          mkdir -p app/src/main/cpp
+          git clone --depth 1 --branch v1.7.5 https://github.com/ggml-org/whisper.cpp app/src/main/cpp/whisper.cpp
+          cat > app/src/main/cpp/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.22.1)
+          project(blipwhisper C CXX)
+          set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+          set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+          set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+          add_subdirectory(whisper.cpp)
+          add_library(blipwhisper SHARED jni.cpp)
+          target_link_libraries(blipwhisper whisper log)
+          EOF
+          cat > app/src/main/cpp/jni.cpp <<'EOF'
+          #include <jni.h>
+          #include <string>
+          #include <thread>
+          #include <algorithm>
+          #include "whisper.h"
+
+          extern "C" JNIEXPORT jbyteArray JNICALL
+          Java_com_rawdev_blip_Whisper_transcribe(JNIEnv *env, jobject, jstring path, jfloatArray audio) {
+              const char *file = env->GetStringUTFChars(path, nullptr);
+              whisper_context *ctx = whisper_init_from_file_with_params(file, whisper_context_default_params());
+              env->ReleaseStringUTFChars(path, file);
+              std::string text;
+              if (ctx) {
+                  whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+                  p.language = "auto";
+                  p.n_threads = std::max(2, std::min(4, (int) std::thread::hardware_concurrency()));
+                  p.print_progress = false;
+                  p.no_timestamps = true;
+                  jsize n = env->GetArrayLength(audio);
+                  jfloat *samples = env->GetFloatArrayElements(audio, nullptr);
+                  if (whisper_full(ctx, p, samples, n) == 0)
+                      for (int i = 0; i < whisper_full_n_segments(ctx); i++) text += whisper_full_get_segment_text(ctx, i);
+                  env->ReleaseFloatArrayElements(audio, samples, JNI_ABORT);
+                  whisper_free(ctx);
+              }
+              jbyteArray out = env->NewByteArray((jsize) text.size());
+              env->SetByteArrayRegion(out, 0, (jsize) text.size(), (const jbyte *) text.data());
+              return out;
+          }
+          EOF
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
@@ -54,11 +97,14 @@ jobs:
           android {
             namespace 'com.rawdev.blip'
             compileSdk 35
-            defaultConfig { applicationId 'com.rawdev.blip.nativeapp'; minSdk 26; targetSdk 34; versionCode ${{ github.run_number }}; versionName '2.${{ github.run_number }}' }
+            defaultConfig { ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }; externalNativeBuild { cmake { arguments '-DCMAKE_BUILD_TYPE=Release' } }; applicationId 'com.rawdev.blip.nativeapp'; minSdk 26; targetSdk 34; versionCode ${{ github.run_number }}; versionName '2.${{ github.run_number }}' }
             signingConfigs { debug { storeFile rootProject.file('../blip.keystore'); storePassword 'android'; keyAlias 'blip'; keyPassword 'android' } }
             compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
             kotlinOptions { jvmTarget = '17' }
             buildFeatures { compose true }
+            externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt' } }
+            buildTypes { release { minifyEnabled true; shrinkResources true; signingConfig signingConfigs.debug; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt') } }
+            lint { checkReleaseBuilds false }
           }
           dependencies {
             implementation platform('androidx.compose:compose-bom:2024.10.01')
@@ -71,6 +117,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
             <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.RECORD_AUDIO"/>
             <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
             <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
             <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
@@ -88,10 +135,10 @@ jobs:
           </manifest>
           EOF
       - name: Compile
-        run: cd android && gradle assembleDebug --no-daemon
+        run: cd android && gradle assembleRelease --no-daemon
       - name: Publish the APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk BlipNotes.apk
+          cp android/app/build/outputs/apk/release/app-release.apk BlipNotes.apk
           gh release create "v${{ github.run_number }}" BlipNotes.apk --title "Blip Notes v${{ github.run_number }}" --notes "Install BlipNotes.apk"
