@@ -27,7 +27,7 @@ jobs:
       - name: Create the Android project
         run: |
           mkdir -p android/app/src/main/{java/com/rawdev/blip,res/font}
-          cp MainActivity.kt Extras.kt android/app/src/main/java/com/rawdev/blip/
+          cp *.kt android/app/src/main/java/com/rawdev/blip/
           cd android
           curl -fsSL -o app/src/main/res/font/outfit.ttf 'https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf'
           cat > settings.gradle <<'EOF'
@@ -69,6 +69,11 @@ jobs:
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+            <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+            <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
             <application android:label="Blip Native" android:theme="@android:style/Theme.Material.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
                 <intent-filter>
@@ -76,6 +81,9 @@ jobs:
                   <category android:name="android.intent.category.LAUNCHER"/>
                 </intent-filter>
               </activity>
+              <receiver android:name=".Alarm" android:exported="false">
+                <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+              </receiver>
             </application>
           </manifest>
           EOF

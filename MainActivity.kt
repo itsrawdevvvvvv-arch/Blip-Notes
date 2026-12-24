@@ -21,6 +21,9 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,13 +39,13 @@ import java.util.Locale
 data class Note(val id: Long, val title: String, val body: String, val color: Int, val folder: String, val pinned: Boolean = false)
 data class Task(val id: Long, val text: String, val done: Boolean = false)
 
-val Cards = listOf(Color(0xFFF08056), Color(0xFFF8D548), Color(0xFFA9D86E), Color(0xFF94B9EE), Color(0xFFF6ECC9))
+val Cards = mutableStateListOf(Color(0xFFF08056), Color(0xFFF8D548), Color(0xFFA9D86E), Color(0xFF94B9EE), Color(0xFFF6ECC9))
 val Ink = Color(0xFF15130D)
 val Outfit = FontFamily(listOf(400, 500, 600).map {
     Font(R.font.outfit, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
 })
 fun style(size: Int, color: Color = Color.White, weight: Int = 400) =
-    TextStyle(color = color, fontSize = size.sp, fontFamily = Outfit, fontWeight = FontWeight(weight), lineHeight = (size * 1.15f).sp)
+    TextStyle(color = color, fontSize = size.sp, fontFamily = when (Cfg.font) { 1 -> FontFamily.Serif; 2 -> FontFamily.Monospace; 3 -> FontFamily.Cursive; else -> Outfit }, fontWeight = FontWeight(weight), lineHeight = (size * 1.15f).sp)
 
 class Store(private val prefs: SharedPreferences) {
     val notes = mutableStateListOf<Note>()
@@ -107,6 +110,8 @@ fun App(store: Store) {
     }
 }
 
+val LocalShatter = staticCompositionLocalOf<(Burst) -> Unit> { {} }
+
 @Composable
 fun Pill(text: String, on: Boolean, onHold: () -> Unit = {}, onClick: () -> Unit) {
     val bg by animateColorAsState(if (on) Color.White else Color(0xFF1D1D1D), label = "pill")
@@ -129,9 +134,13 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
     var sheet by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf<String?>(null) }
     var deleted by remember { mutableStateOf<Pair<Int, Note>?>(null) }
+    var burst by remember { mutableStateOf<Burst?>(null) }
+    var chat by remember { mutableStateOf(false) }
+    BackHandler(chat) { chat = false }
     BackHandler(sheet || naming != null) { sheet = false; naming = null }
     LaunchedEffect(deleted) { if (deleted != null) { delay(4500); deleted = null } }
 
+    CompositionLocalProvider(LocalShatter provides { b: Burst -> burst = b }) {
     Box(Modifier.fillMaxSize().background(Cfg.bg).drawBehind {
         val step = 11.dp.toPx()
         var x = 0f
@@ -192,7 +201,8 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
                             }
                         }
                     }
-                } else Profile(store)
+                } else if (page == 3) Profile(store)
+                else ClockPage()
             }
         }
 
@@ -200,9 +210,9 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000), Color.Black))))
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(Modifier.clip(CircleShape).background(Color(0xFF232323)).padding(6.dp), Arrangement.spacedBy(4.dp)) {
-                repeat(4) { i -> TabIcon(i, tab == i) { tab = i } }
+                listOf(0, 1, 4, 2, 3).forEach { i -> TabIcon(i, tab == i) { tab = i } }
             }
-            Pill("+ New note", true) { sheet = true }
+            Pill("+ New", true) { sheet = true }
         }
 
         deleted?.let { (index, note) ->
@@ -213,6 +223,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
             }
         }
 
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 14.dp)) { Pill("AI", false) { chat = true } }
         AnimatedVisibility(sheet, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color(0xBB000000)).pointerInput(Unit) { detectTapGestures { sheet = false } })
         }
@@ -236,6 +247,10 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
             }
         }
 
+        burst?.let { Shatter(it) { burst = null } }
+        AnimatedVisibility(chat, enter = scaleIn(spring(.75f, 320f), .1f, TransformOrigin(.9f, .05f)) + fadeIn(),
+            exit = scaleOut(tween(240), .1f, TransformOrigin(.9f, .05f)) + fadeOut(tween(240))) { Assistant(store) { chat = false } }
+
         naming?.let { name ->
             Box(Modifier.fillMaxSize().background(Color(0xCC000000)), Alignment.Center) {
                 Column(Modifier.padding(24.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(Color(0xFF1A1A1A)).padding(20.dp), Arrangement.spacedBy(16.dp)) {
@@ -253,9 +268,12 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
         }
     }
 }
+    }
 
 @Composable
 fun NoteCard(number: Int, n: Note, shared: SharedTransitionScope, visible: AnimatedVisibilityScope, morph: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
+    var area by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val shatter = LocalShatter.current
     val scope = rememberCoroutineScope()
     val burn = remember { Animatable(0f) }
     val tap by rememberUpdatedState(onOpen)
@@ -267,11 +285,12 @@ fun NoteCard(number: Int, n: Note, shared: SharedTransitionScope, visible: Anima
         val bounds = if (morph) with(shared) { Modifier.sharedBounds(rememberSharedContentState("note${n.id}"), visible) } else Modifier
         Box(Modifier.weight(1f).then(bounds).height(Cfg.height.dp).clip(RoundedCornerShape(Cfg.radius.dp)).background(Cards[n.color])
             .background(Brush.linearGradient(listOf(Color(0x80FFFFFF), Color.Transparent, Color(0x1C000000))))
+            .onGloballyPositioned { area = it.boundsInRoot() }
             .drawWithContent { drawContent(); drawCircle(Color(0xCCE5383B), size.width * 1.2f * burn.value, Offset(size.width / 2, size.height / 3)) }
             .pointerInput(n.id) {
                 detectTapGestures(
                     onPress = {
-                        val job = scope.launch { delay(220); burn.animateTo(1f, tween(850)); remove() }
+                        val job = scope.launch { delay(220); burn.animateTo(1f, tween(850)); shatter(Burst(area, Color(0xFFE5383B))); remove() }
                         tryAwaitRelease()
                         job.cancel()
                         scope.launch { burn.animateTo(0f, tween(200)) }
@@ -345,8 +364,26 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
         Spacer(Modifier.height(28.dp))
         Field(note.title, "Title", style(52, Ink), Modifier.fillMaxWidth()) { change(note.copy(title = it)) }
         Spacer(Modifier.height(20.dp))
-        Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Field(note.body, "Start writing", style(19, Ink).copy(lineHeight = 30.sp), Modifier.fillMaxWidth().heightIn(min = 300.dp)) { change(note.copy(body = it)) }
+        val board = remember(id) { Board(context, id) }
+        var field by remember(id) { mutableStateOf(TextFieldValue(note.body)) }
+        var tray by remember { mutableStateOf(0) }
+        fun wrap(mark: String, line: Boolean = false) {
+            val text = note.body
+            val a = minOf(field.selection.min, text.length)
+            val b = minOf(field.selection.max, text.length)
+            val start = if (line) text.lastIndexOf('\n', a - 1) + 1 else a
+            val result = if (line) text.substring(0, start) + mark + text.substring(start)
+                else text.substring(0, a) + mark + text.substring(a, b) + mark + text.substring(b)
+            field = TextFieldValue(result, androidx.compose.ui.text.TextRange(if (line) a + mark.length else b + mark.length))
+            change(note.copy(body = result))
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            val look = style(19, Ink).copy(lineHeight = 30.sp)
+            BasicTextField(if (field.text == note.body) field else TextFieldValue(note.body), { field = it; change(note.copy(body = it.text)) },
+                Modifier.fillMaxWidth().heightIn(min = 300.dp), textStyle = look, visualTransformation = Markup)
+        }
+        BoardLayer(board)
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween) {
             Text("${note.body.split(Regex("\\s+")).count { it.isNotBlank() }} words", style = style(13, Color.Gray))
@@ -355,12 +392,26 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
                 change(note.copy(folder = all[(all.indexOf(note.folder) + 1) % all.size]))
             })
         }
-        Row(Modifier.fillMaxWidth().clip(CircleShape).background(Color.Black).padding(10.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
-            Pill("Checklist", false) { change(note.copy(body = note.body + (if (note.body.isEmpty()) "" else "\n") + "○ ")) }
-            Pill("Colour", false) { change(note.copy(color = (note.color + 1) % Cards.size)) }
+        if (tray == 1 || board.selected != null) BoardTools(board)
+        if (tray == 2) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
+            Pill("Bold", false) { wrap("**") }
+            Pill("Italic", false) { wrap("*") }
+            Pill("Underline", false) { wrap("__") }
+            Pill("Heading", false) { wrap("# ", true) }
+            Pill("Mark", false) { wrap("==") }
+            Pill("Bullet", false) { wrap("• ", true) }
+        }
+        if (tray == 3) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
             Pill("Save TXT", false) { saveText.launch("${note.title.ifEmpty { "note" }}.txt") }
             Pill("Save PNG", false) { saveImage.launch("${note.title.ifEmpty { "note" }}.png") }
             Pill("Delete", false) { store.notes.removeAll { it.id == id }; store.save(); close() }
+        }
+        Row(Modifier.fillMaxWidth().clip(CircleShape).background(Color.Black).padding(6.dp), Arrangement.SpaceBetween) {
+            ToolIcon(0, tray == 1) { tray = if (tray == 1) 0 else 1 }
+            ToolIcon(1, tray == 2) { tray = if (tray == 2) 0 else 2 }
+            ToolIcon(2, false) { wrap("○ ", true) }
+            ToolIcon(3, false) { change(note.copy(color = (note.color + 1) % Cards.size)) }
+            ToolIcon(4, tray == 3) { tray = if (tray == 3) 0 else 3 }
         }
     }
 }

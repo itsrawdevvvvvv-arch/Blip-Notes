@@ -39,10 +39,13 @@ object Cfg {
     var accent by mutableStateOf(Color.White)
     var bg by mutableStateOf(Color.Black)
     var photo by mutableStateOf(0)
+    var font by mutableStateOf(0)
 
     fun load(p: SharedPreferences) {
         prefs = p
         name = p.getString("name", name)!!
+        font = p.getInt("font", 0)
+        p.getString("cards", null)?.split(",")?.map { Color(it.toInt()) }?.let { Cards.clear(); Cards.addAll(it) }
         bio = p.getString("bio", bio)!!
         radius = p.getFloat("radius", radius)
         overlap = p.getFloat("overlap", overlap)
@@ -53,12 +56,13 @@ object Cfg {
 
     fun save() = prefs.edit().putString("name", name).putString("bio", bio).putFloat("radius", radius)
         .putFloat("overlap", overlap).putFloat("height", height)
+        .putInt("font", font).putString("cards", Cards.joinToString(",") { it.toArgb().toString() })
         .putInt("accent", accent.toArgb()).putInt("bg", bg.toArgb()).apply()
 }
 
 @Composable
 fun TabIcon(kind: Int, selected: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(48.dp).clip(CircleShape).background(if (selected) Cfg.accent else Color.Transparent)
+    Box(Modifier.size(40.dp).clip(CircleShape).background(if (selected) Cfg.accent else Color.Transparent)
         .clickable(onClick = onClick), Alignment.Center) {
         val color = if (selected) Color.Black else Color.White
         Canvas(Modifier.size(22.dp)) {
@@ -69,6 +73,7 @@ fun TabIcon(kind: Int, selected: Boolean, onClick: () -> Unit) {
                 0 -> { line(5f, 4f, 19f, 4f); line(19f, 4f, 19f, 20f); line(19f, 20f, 5f, 20f); line(5f, 20f, 5f, 4f); line(9f, 9f, 15f, 9f); line(9f, 13f, 15f, 13f) }
                 1 -> { drawCircle(color, 8 * u, style = s); line(8.5f, 12f, 11f, 14.5f); line(11f, 14.5f, 15.5f, 9.5f) }
                 2 -> { drawCircle(color, 6 * u, Offset(11 * u, 11 * u), style = s); line(16f, 16f, 20f, 20f) }
+                4 -> { drawCircle(color, 8 * u, style = s); line(12f, 7f, 12f, 12f); line(12f, 12f, 16f, 14f) }
                 else -> { drawCircle(color, 4 * u, Offset(12 * u, 8 * u), style = s); line(4f, 21f, 8f, 15f); line(8f, 15f, 16f, 15f); line(16f, 15f, 20f, 21f) }
             }
         }
@@ -139,7 +144,24 @@ fun Profile(store: Store) {
     }
     Group("Colours") {
         Swatches("Accent", listOf(Color.White) + Cards.take(4), Cfg.accent) { Cfg.accent = it }
+        var paste by remember { mutableStateOf("") }
+        var status by remember { mutableStateOf("Import") }
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        Box(Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF262626)).padding(16.dp)) {
+            Field(paste, "Paste palette JSON from any AI", style(14), Modifier.fillMaxWidth()) { paste = it; status = "Import" }
+        }
+        Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+            Pill("Copy AI prompt", false) {
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString("Make a dark notes app palette. Reply with only JSON like {\"background\":\"#000000\",\"accent\":\"#ffffff\",\"cards\":[\"#f08056\",\"#f8d548\",\"#a9d86e\",\"#94b9ee\",\"#f6ecc9\"]}. background very dark, accent and 5 cards light. Theme: "))
+            }
+            Pill(status, true) { status = if (importPalette(paste)) "Applied" else "Invalid JSON" }
+        }
         Swatches("Background", listOf(Color.Black, Color(0xFF0B1024), Color(0xFF08170F), Color(0xFF180B1B)), Cfg.bg) { Cfg.bg = it }
+    }
+    Group("Typography") {
+        Row(Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            listOf("Modern", "Serif", "Mono", "Hand").forEachIndexed { i, n -> Pill(n, Cfg.font == i) { Cfg.font = i; Cfg.save() } }
+        }
     }
     Group("Layout") {
         Range("Rounded corners", Cfg.radius, 6f..48f) { Cfg.radius = it }
@@ -166,5 +188,8 @@ fun writePng(context: Context, uri: Uri, note: Note) {
     canvas.drawColor(Cards[note.color].toArgb())
     canvas.translate(60f, 70f); title.draw(canvas)
     canvas.translate(0f, title.height + 40f); body.draw(canvas)
+    canvas.translate(-60f, 0f)
+    val screen = context.resources.displayMetrics
+    drawBoard(context, canvas, note.id, 1080f / screen.widthPixels)
     context.contentResolver.openOutputStream(uri)?.use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
 }
