@@ -157,7 +157,9 @@ class MainActivity : ComponentActivity() {
 fun App(store: Store) {
     var open by remember { mutableStateOf<Long?>(null) }
     SharedTransitionLayout(Modifier.fillMaxSize().background(Color.Black)) {
-        AnimatedContent(open, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) }, label = "note") { id ->
+        AnimatedContent(open, transitionSpec = {
+            fadeIn(tween(ms(240), delayMillis = ms(70))) togetherWith fadeOut(tween(ms(130)))
+        }, label = "note") { id ->
             if (id == null) Home(store, this@SharedTransitionLayout, this) { open = it }
             else Editor(store, id, this@SharedTransitionLayout, this) { open = null }
         }
@@ -207,8 +209,10 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
     Box(Modifier.fillMaxSize().backdrop(drift)) {
         AnimatedContent(tab, label = "tab", transitionSpec = {
             val side = if (targetState > initialState) 1 else -1
-            (slideInHorizontally(spring(.9f, 380f)) { side * it / 7 } + fadeIn(tween(ms(220), ms(60)))) togetherWith
-                (slideOutHorizontally(tween(ms(220), easing = Smooth)) { -side * it / 9 } + fadeOut(tween(ms(110)))) using SizeTransform(clip = false)
+            (slideInHorizontally(glide<Int>(stiffness = 260f, damping = .86f)) { side * it / 6 } +
+                fadeIn(tween(ms(220), delayMillis = ms(70))) + scaleIn(tween(ms(260), delayMillis = ms(70)), initialScale = .97f)) togetherWith
+                (slideOutHorizontally(tween(ms(200), easing = Smooth)) { -side * it / 10 } +
+                    fadeOut(tween(ms(130))) + scaleOut(tween(ms(200), easing = Smooth), targetScale = .97f)) using SizeTransform(clip = false)
         }) { page ->
             val scroll = Nav.scrolls[page]
             var last by remember { mutableStateOf(page) }
@@ -286,7 +290,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(Modifier.clip(CircleShape).background(Color(0xFF232323)).padding(6.dp)) {
                 val order = listOf(0, 1, 4, 2, 3)
-                val slide by animateDpAsState((order.indexOf(tab) * 44).dp, spring(.62f, 380f), label = "slide")
+                val slide by animateDpAsState((order.indexOf(tab) * 44).dp, glide<Dp>(stiffness = 340f, damping = .7f), label = "slide")
                 Box {
                     Box(Modifier.offset(x = slide).size(40.dp).clip(CircleShape).background(Cfg.accent))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { order.forEach { i -> TabIcon(i, tab == i) { tab = i } } }
@@ -316,7 +320,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
                     .chunked(2).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.forEach { (name, body, color) ->
-                                Box(Modifier.weight(1f).rise(color, -8f, .5f, 140).height(118.dp).clip(RoundedCornerShape(32.dp)).background(Cards[color]).clickable {
+                                Box(Modifier.weight(1f).rise(color, if (color % 2 == 0) -5f else 5f, .72f, 140).height(118.dp).clip(RoundedCornerShape(32.dp)).background(Cards[color]).clickable {
                                     val n = Note(System.currentTimeMillis(), "", body, color, if (folder == "All") "" else folder)
                                     store.notes.add(0, n); store.save(); sheet = false; open(n.id)
                                 }.padding(18.dp)) { Text(name, style = style(22, Ink, 500)) }
@@ -356,25 +360,34 @@ fun NoteCard(number: Int, n: Note, shared: SharedTransitionScope, visible: Anima
     val shatter = LocalShatter.current
     val scope = rememberCoroutineScope()
     val burn = remember { Animatable(0f) }
+    val lift = remember { Animatable(0f) }
     val tap by rememberUpdatedState(onOpen)
     val remove by rememberUpdatedState(onDelete)
     val shown = n.id in Nav.seen
     LaunchedEffect(Unit) { delay(1200); Nav.seen.add(n.id) }
-    Row(Modifier.cascade(number + 1).rise(number, if (number % 2 == 0) 9f else -9f, .7f, skip = shown)) {
+    Row(Modifier.rise(number, if (number % 2 == 0) 4f else -4f, .78f, skip = shown)) {
         if (Cfg.numbers) Box(Modifier.padding(top = 18.dp, end = 10.dp).size(40.dp).clip(CircleShape).background(Color(0xFF222222)), Alignment.Center) {
             Text("$number", style = style(16))
         }
-        val bounds = if (morph) with(shared) { Modifier.sharedBounds(rememberSharedContentState("note${n.id}"), visible, boundsTransform = { _, _ -> spring(.86f, 360f / (Cfg.speed * Cfg.speed)) }, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds) } else Modifier
-        Box(Modifier.weight(1f).then(bounds).height(Cfg.height.dp).clip(RoundedCornerShape(Cfg.radius.dp)).background(Cards[n.color])
+        val bounds = if (morph) with(shared) { Modifier.sharedBounds(rememberSharedContentState("note${n.id}"), visible, boundsTransform = { _, _ -> boundsSpring() }, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds) } else Modifier
+        Box(Modifier.weight(1f).then(bounds).height(Cfg.height.dp)
+            .graphicsLayer {
+                val s = 1f + .025f * lift.value
+                scaleX = s; scaleY = s
+            }
+            .shadow((16 * lift.value).dp, RoundedCornerShape(Cfg.radius.dp), ambientColor = Cfg.accent, spotColor = Cfg.accent)
+            .clip(RoundedCornerShape(Cfg.radius.dp)).background(Cards[n.color])
             .background(Brush.linearGradient(listOf(Color(0x80FFFFFF), Color.Transparent, Color(0x1C000000))))
             .onGloballyPositioned { area = it.boundsInRoot() }
             .drawWithContent { drawContent(); drawCircle(Color(0xCCE5383B), size.width * 1.2f * burn.value, Offset(size.width / 2, size.height / 3)) }
             .pointerInput(n.id) {
                 detectTapGestures(
                     onPress = {
+                        scope.launch { lift.animateTo(1f, settle<Float>(stiffness = 380f, damping = .7f)) }
                         val job = scope.launch { delay(220); burn.animateTo(1f, tween(850)); shatter(Burst(area, Color(0xFFE5383B))); remove() }
                         tryAwaitRelease()
                         job.cancel()
+                        scope.launch { lift.animateTo(0f, tween(ms(220), easing = Smooth)) }
                         scope.launch { burn.animateTo(0f, tween(200)) }
                     },
                     onLongPress = {},
@@ -446,7 +459,7 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
         if (uri != null) writePng(context, uri, note)
     }
     val paper by animateColorAsState(lerp(Cards[note.color], Color(0xFFFDF8E6), if (note.color == 4) 0f else .55f), label = "paper")
-    val bounds = with(shared) { Modifier.sharedBounds(rememberSharedContentState("note$id"), visible, boundsTransform = { _, _ -> spring(.86f, 360f / (Cfg.speed * Cfg.speed)) }, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds) }
+    val bounds = with(shared) { Modifier.sharedBounds(rememberSharedContentState("note$id"), visible, boundsTransform = { _, _ -> boundsSpring() }, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds) }
     var helper by remember { mutableStateOf(false) }
     var field by remember(id) { mutableStateOf(TextFieldValue(note.body)) }
     Box(Modifier.fillMaxSize()) {

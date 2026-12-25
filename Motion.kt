@@ -28,6 +28,18 @@ import kotlin.math.hypot
 val Smooth = CubicBezierEasing(.32f, .72f, 0f, 1f)
 fun ms(base: Int) = (base * Cfg.speed).toInt()
 
+/* one spring for everything that grows or settles: quick, with a little overshoot */
+fun <T> settle(stiffness: Float = 420f, damping: Float = .78f): SpringSpec<T> =
+    spring(dampingRatio = damping, stiffness = stiffness / (Cfg.speed * Cfg.speed))
+
+/* the same feel for something that travels a longer way */
+fun <T> glide(stiffness: Float = 280f, damping: Float = .84f): SpringSpec<T> =
+    spring(dampingRatio = damping, stiffness = stiffness / (Cfg.speed * Cfg.speed))
+
+/* the note card and the editor are one container that changes its shape */
+fun boundsSpring(): SpringSpec<androidx.compose.ui.geometry.Rect> =
+    spring(.82f, 420f / (Cfg.speed * Cfg.speed))
+
 /* where the person is, kept while the editor is open */
 object Nav {
     var tab by mutableStateOf(0)
@@ -39,9 +51,9 @@ object Nav {
 val LocalPage = compositionLocalOf<AnimatedVisibilityScope?> { null }
 val LocalDirection = compositionLocalOf { 1 }
 
-/* items stay still; the whole page moves as one piece */
+/* items settle in one after another, the way cards rise in a row */
 @Composable
-fun Modifier.cascade(index: Int): Modifier = this
+fun Modifier.cascade(index: Int): Modifier = rise(index, from = .96f, wait = 20)
 
 /* a soft rise, once */
 @Composable
@@ -49,13 +61,17 @@ fun Modifier.rise(index: Int, tilt: Float = 0f, from: Float = .85f, wait: Int = 
     val p = remember { Animatable(if (skip) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (p.value < 1f) {
-            delay(ms(minOf(index, 6) * 35 + wait / 2).toLong())
-            p.animateTo(1f, tween(ms(380), easing = Smooth))
+            delay(ms(minOf(index, 10) * 35 + wait / 2).toLong())
+            p.animateTo(1f, settle(stiffness = 300f, damping = .8f))
         }
     }
     return graphicsLayer {
-        translationY = 28.dp.toPx() * (1f - p.value)
-        alpha = p.value
+        val k = 1f - p.value
+        translationY = 30.dp.toPx() * k
+        rotationZ = tilt * k
+        scaleX = from + (1f - from) * p.value
+        scaleY = scaleX
+        alpha = p.value.coerceIn(0f, 1f)
     }
 }
 
@@ -63,11 +79,11 @@ fun Modifier.rise(index: Int, tilt: Float = 0f, from: Float = .85f, wait: Int = 
 @Composable
 fun AnimatedVisibilityScope.reveal(x: Float, y: Float): Modifier {
     val p by transition.animateFloat(transitionSpec = {
-        if (targetState == EnterExitState.Visible) spring(.82f, 380f / (Cfg.speed * Cfg.speed)) else tween(ms(220), easing = Smooth)
+        if (targetState == EnterExitState.Visible) spring(.78f, 420f / (Cfg.speed * Cfg.speed)) else tween(ms(200), easing = Smooth)
     }, label = "reveal") { if (it == EnterExitState.Visible) 1f else 0f }
     return Modifier.graphicsLayer {
         transformOrigin = TransformOrigin(x, y)
-        scaleX = .86f + .14f * p
+        scaleX = .78f + .22f * p
         scaleY = scaleX
         alpha = p.coerceIn(0f, 1f)
     }
