@@ -38,57 +38,38 @@ object Nav {
 val LocalPage = compositionLocalOf<AnimatedVisibilityScope?> { null }
 val LocalDirection = compositionLocalOf { 1 }
 
-/* each item of a page folds away and unfolds in, one after another */
+/* items stay still; the whole page moves as one piece */
 @Composable
-fun Modifier.cascade(index: Int): Modifier {
-    val scope = LocalPage.current ?: return this
-    val direction = LocalDirection.current
-    val order = minOf(index, 9)
-    with(scope) {
-        val x by transition.animateFloat(transitionSpec = {
-            if (targetState == EnterExitState.Visible) tween(ms(460), ms(200 + order * 38), CubicBezierEasing(.2f, 1.25f, .4f, 1f))
-            else tween(ms(220), ms(order * 20), FastOutLinearInEasing)
-        }, label = "cascade") { when (it) { EnterExitState.PreEnter -> 1f; EnterExitState.Visible -> 0f; else -> -1f } }
-        return this@cascade.graphicsLayer {
-            val side = x * direction
-            val q = abs(x).coerceIn(0f, 1f)
-            scaleX = 1f - .95f * q
-            translationX = side * 36.dp.toPx()
-            rotationZ = side * 6f
-            alpha = 1f - q
-        }
-    }
-}
+fun Modifier.cascade(index: Int): Modifier = this
 
-/* pops an element in once, after a short wait */
+/* a soft rise, once */
 @Composable
 fun Modifier.rise(index: Int, tilt: Float = 0f, from: Float = .85f, wait: Int = 0, skip: Boolean = false): Modifier {
     val p = remember { Animatable(if (skip) 1f else 0f) }
     LaunchedEffect(Unit) {
-        if (p.value < 1f) { delay(ms(wait + index * 60).toLong()); p.animateTo(1f, spring(.62f, 260f / (Cfg.speed * Cfg.speed))) }
+        if (p.value < 1f) {
+            delay(ms(minOf(index, 6) * 35 + wait / 2).toLong())
+            p.animateTo(1f, tween(ms(380), easing = Smooth))
+        }
     }
     return graphicsLayer {
-        val q = 1f - p.value
-        scaleX = 1f - (1f - from) * q
-        scaleY = scaleX
-        rotationZ = tilt * q
-        translationY = 30.dp.toPx() * q
-        alpha = p.value.coerceIn(0f, 1f)
+        translationY = 28.dp.toPx() * (1f - p.value)
+        alpha = p.value
     }
 }
 
-/* circle that grows out of a corner, like the button turning into the panel */
+/* panels grow from the corner that opened them */
 @Composable
 fun AnimatedVisibilityScope.reveal(x: Float, y: Float): Modifier {
-    val p by transition.animateFloat(transitionSpec = { tween(ms(if (targetState == EnterExitState.Visible) 620 else 450), easing = Smooth) }, label = "reveal") {
-        if (it == EnterExitState.Visible) 1f else 0f
+    val p by transition.animateFloat(transitionSpec = {
+        if (targetState == EnterExitState.Visible) spring(.82f, 380f / (Cfg.speed * Cfg.speed)) else tween(ms(220), easing = Smooth)
+    }, label = "reveal") { if (it == EnterExitState.Visible) 1f else 0f }
+    return Modifier.graphicsLayer {
+        transformOrigin = TransformOrigin(x, y)
+        scaleX = .86f + .14f * p
+        scaleY = scaleX
+        alpha = p.coerceIn(0f, 1f)
     }
-    return Modifier.drawWithContent {
-        val centre = Offset(size.width * x, size.height * y)
-        val radius = 30.dp.toPx() + hypot(size.width, size.height) * p
-        val circle = Path().apply { addOval(Rect(centre, radius)) }
-        clipPath(circle) { this@drawWithContent.drawContent() }
-    }.graphicsLayer { alpha = (p * 3f).coerceIn(0f, 1f) }
 }
 
 fun Modifier.backdrop(drift: Float): Modifier = background(Cfg.bg).drawBehind {

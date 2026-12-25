@@ -119,7 +119,7 @@ fun Pill(text: String, on: Boolean, onHold: () -> Unit = {}, onClick: () -> Unit
     val bg by animateColorAsState(if (on) Color.White else Color(0xFF1D1D1D), label = "pill")
     val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
-    val press by animateFloatAsState(if (pressed) .9f else 1f, spring(.4f, 500f), label = "press")
+    val press by animateFloatAsState(if (pressed) .95f else 1f, spring(.65f, 600f), label = "press")
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(Modifier.graphicsLayer { scaleX = press; scaleY = press }.height(48.dp).clip(CircleShape).background(bg).combinedClickable(touch, androidx.compose.foundation.LocalIndication.current, onClick = {
         if (Cfg.vibrate) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
@@ -140,7 +140,7 @@ fun Field(value: String, hint: String, textStyle: TextStyle, modifier: Modifier 
 fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilityScope, open: (Long) -> Unit) {
     var tab by Nav::tab
     var folder by Nav::folder
-    val drift by rememberInfiniteTransition(label = "bg").animateFloat(0f, 1f, infiniteRepeatable(tween(12000), RepeatMode.Reverse), label = "drift")
+    val drift = 0f
     var sheet by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf<String?>(null) }
     var deleted by remember { mutableStateOf<Pair<Int, Note>?>(null) }
@@ -153,7 +153,9 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
     CompositionLocalProvider(LocalShatter provides { b: Burst -> burst = b }) {
     Box(Modifier.fillMaxSize().backdrop(drift)) {
         AnimatedContent(tab, label = "tab", transitionSpec = {
-            fadeIn(tween(ms(760)), initialAlpha = .99f) togetherWith fadeOut(tween(ms(420)), targetAlpha = .99f) using SizeTransform(clip = false)
+            val side = if (targetState > initialState) 1 else -1
+            (slideInHorizontally(spring(.9f, 380f)) { side * it / 7 } + fadeIn(tween(ms(220), ms(60)))) togetherWith
+                (slideOutHorizontally(tween(ms(220), easing = Smooth)) { -side * it / 9 } + fadeOut(tween(ms(110)))) using SizeTransform(clip = false)
         }) { page ->
             val scroll = rememberScrollState()
             var last by remember { mutableStateOf(page) }
@@ -301,7 +303,7 @@ fun NoteCard(number: Int, n: Note, shared: SharedTransitionScope, visible: Anima
         if (Cfg.numbers) Box(Modifier.padding(top = 18.dp, end = 10.dp).size(40.dp).clip(CircleShape).background(Color(0xFF222222)), Alignment.Center) {
             Text("$number", style = style(16))
         }
-        val bounds = if (morph) with(shared) { Modifier.sharedBounds(rememberSharedContentState("note${n.id}"), visible, boundsTransform = { _, _ -> tween(ms(600), easing = Smooth) }) } else Modifier
+        val bounds = if (morph) with(shared) { Modifier.sharedBounds(rememberSharedContentState("note${n.id}"), visible, boundsTransform = { _, _ -> spring(.86f, 360f / (Cfg.speed * Cfg.speed)) }, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds) } else Modifier
         Box(Modifier.weight(1f).then(bounds).height(Cfg.height.dp).clip(RoundedCornerShape(Cfg.radius.dp)).background(Cards[n.color])
             .background(Brush.linearGradient(listOf(Color(0x80FFFFFF), Color.Transparent, Color(0x1C000000))))
             .onGloballyPositioned { area = it.boundsInRoot() }
@@ -375,7 +377,7 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
         if (uri != null) writePng(context, uri, note)
     }
     val paper by animateColorAsState(lerp(Cards[note.color], Color(0xFFFDF8E6), if (note.color == 4) 0f else .55f), label = "paper")
-    val bounds = with(shared) { Modifier.sharedBounds(rememberSharedContentState("note$id"), visible, boundsTransform = { _, _ -> tween(ms(600), easing = Smooth) }) }
+    val bounds = with(shared) { Modifier.sharedBounds(rememberSharedContentState("note$id"), visible, boundsTransform = { _, _ -> spring(.86f, 360f / (Cfg.speed * Cfg.speed)) }, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds) }
     var helper by remember { mutableStateOf(false) }
     var field by remember(id) { mutableStateOf(TextFieldValue(note.body)) }
     Box(Modifier.fillMaxSize()) {
