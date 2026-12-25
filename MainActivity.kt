@@ -209,7 +209,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
     Box(Modifier.fillMaxSize().backdrop(drift)) {
         AnimatedContent(tab, label = "tab", transitionSpec = {
             val side = if (targetState > initialState) 1 else -1
-            (slideInHorizontally(glide<Int>(stiffness = 260f, damping = .86f)) { side * it / 6 } +
+            (slideInHorizontally(glide<IntOffset>(stiffness = 260f, damping = .86f)) { side * it / 6 } +
                 fadeIn(tween(ms(220), delayMillis = ms(70))) + scaleIn(tween(ms(260), delayMillis = ms(70)), initialScale = .97f)) togetherWith
                 (slideOutHorizontally(tween(ms(200), easing = Smooth)) { -side * it / 10 } +
                     fadeOut(tween(ms(130))) + scaleOut(tween(ms(200), easing = Smooth), targetScale = .97f)) using SizeTransform(clip = false)
