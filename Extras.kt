@@ -9,7 +9,10 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -99,9 +102,10 @@ object Cfg {
 
 @Composable
 fun TabIcon(kind: Int, selected: Boolean, onClick: () -> Unit) {
+    val color by animateColorAsState(if (selected) Color.Black else Color.White, label = "tabColor")
+    val pop by animateFloatAsState(if (selected) 1.12f else 1f, settle<Float>(stiffness = 420f, damping = .65f), label = "tabPop")
     Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick), Alignment.Center) {
-        val color = if (selected) Color.Black else Color.White
-        Canvas(Modifier.size(22.dp)) {
+        Canvas(Modifier.size(22.dp).graphicsLayer { scaleX = pop; scaleY = pop }) {
             val u = size.width / 24
             val s = Stroke(1.8f * u)
             fun line(a: Float, b: Float, c: Float, d: Float) = drawLine(color, Offset(a * u, b * u), Offset(c * u, d * u), 1.8f * u, StrokeCap.Round)
@@ -120,7 +124,7 @@ fun TabIcon(kind: Int, selected: Boolean, onClick: () -> Unit) {
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp))
-        .background(Color(0xFF161616)).animateContentSize().padding(20.dp)) {
+        .background(Color(0xFF161616)).animateContentSize(spring(dampingRatio = .85f, stiffness = 300f / (Cfg.speed * Cfg.speed))).padding(20.dp)) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }, Arrangement.SpaceBetween) {
             Text(title, style = style(18)); Text(if (open) "−" else "+", style = style(18, Color.Gray))
         }
@@ -133,8 +137,12 @@ private fun Swatches(label: String, colors: List<Color>, current: Color, pick: (
     Text(label, style = style(14, Color.Gray), modifier = Modifier.padding(top = 16.dp, bottom = 10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         colors.forEach { c ->
-            Box(Modifier.size(42.dp).clip(CircleShape).background(c)
-                .border(if (c == current) 3.dp else 1.dp, if (c == current) Color.Gray else Color(0x55FFFFFF), CircleShape)
+            val on = c == current
+            val ring by animateDpAsState(if (on) 3.dp else 1.dp, spring(dampingRatio = .78f, stiffness = 420f / (Cfg.speed * Cfg.speed)), label = "ring")
+            val line by animateColorAsState(if (on) Color.Gray else Color(0x55FFFFFF), label = "ringLine")
+            val pop by animateFloatAsState(if (on) 1.12f else 1f, settle<Float>(stiffness = 420f, damping = .65f), label = "swatchPop")
+            Box(Modifier.size(42.dp).graphicsLayer { scaleX = pop; scaleY = pop }.clip(CircleShape).background(c)
+                .border(ring, line, CircleShape)
                 .clickable { pick(c); Cfg.save() })
         }
     }

@@ -299,8 +299,12 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
             Pill("+ New", true) { sheet = true }
         }
 
-        deleted?.let { (index, note) ->
-            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp)) {
+        var lastDeleted by remember { mutableStateOf<Pair<Int, Note>?>(null) }
+        if (deleted != null) lastDeleted = deleted
+        AnimatedVisibility(deleted != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+            enter = fadeIn(tween(ms(160))) + slideInVertically(glide<IntOffset>(stiffness = 320f, damping = .8f)) { it / 2 } + scaleIn(tween(ms(220)), initialScale = .9f),
+            exit = fadeOut(tween(ms(140))) + slideOutVertically(tween(ms(160), easing = Smooth)) { it / 3 }) {
+            lastDeleted?.let { (index, note) ->
                 Pill("Note deleted. Undo", true) {
                     store.notes.add(index.coerceIn(0, store.notes.size), note); store.save(); deleted = null
                 }
@@ -417,7 +421,9 @@ fun Today(store: Store) {
     }
     store.tasks.forEachIndexed { i, t ->
         Row(Modifier.cascade(i + 2).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(if (t.done) Cards[2] else Color(0xFF1D1D1D)).clickable {
+            val doneBg by animateColorAsState(if (t.done) Cards[2] else Color(0xFF1D1D1D), settle(stiffness = 400f, damping = .85f), label = "doneBg")
+            val donePop by animateFloatAsState(if (t.done) 1.12f else 1f, settle<Float>(stiffness = 420f, damping = .65f), label = "donePop")
+            Box(Modifier.size(44.dp).graphicsLayer { scaleX = donePop; scaleY = donePop }.clip(CircleShape).background(doneBg).clickable {
                 val j = store.tasks.indexOfFirst { it.id == t.id }
                 if (j >= 0) { store.tasks[j] = store.tasks[j].copy(done = !t.done); store.save() }
             }, Alignment.Center) { Text("${i + 1}", style = style(16, if (t.done) Color.Black else Color.White)) }
@@ -511,8 +517,10 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
                 change(note.copy(folder = all[(all.indexOf(note.folder) + 1) % all.size]))
             })
         }
-        AnimatedVisibility(tray == 1 || board.selected != null) { Column { BoardTools(board) } }
-        AnimatedVisibility(tray == 2) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
+        val trayIn = fadeIn(tween(ms(150))) + slideInVertically(glide<IntOffset>(stiffness = 340f, damping = .82f)) { it / 3 }
+        val trayOut = fadeOut(tween(ms(110))) + slideOutVertically(tween(ms(150), easing = Smooth)) { it / 4 }
+        AnimatedVisibility(tray == 1 || board.selected != null, enter = trayIn, exit = trayOut) { Column { BoardTools(board) } }
+        AnimatedVisibility(tray == 2, enter = trayIn, exit = trayOut) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
             Pill("Bold", false) { wrap("**") }
             Pill("Italic", false) { wrap("*") }
             Pill("Underline", false) { wrap("__") }
@@ -520,7 +528,7 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
             Pill("Mark", false) { wrap("==") }
             Pill("Bullet", false) { wrap("• ", true) }
         } }
-        AnimatedVisibility(tray == 3) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
+        AnimatedVisibility(tray == 3, enter = trayIn, exit = trayOut) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
             Pill("Save TXT", false) { saveText.launch("${note.title.ifEmpty { "note" }}.txt") }
             Pill("Save PNG", false) { saveImage.launch("${note.title.ifEmpty { "note" }}.png") }
             Pill("Share", false) { shareNote(context, note) }

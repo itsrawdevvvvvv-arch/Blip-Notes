@@ -1,8 +1,11 @@
 package com.rawdev.blip
 
 import android.content.Context
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -74,7 +77,11 @@ object Markup : VisualTransformation {
 
 @Composable
 fun ToolIcon(kind: Int, on: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(52.dp).clip(CircleShape).background(if (on) Color.White else Color.Transparent).clickable(onClick = onClick), Alignment.Center) {
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed) .88f else 1f, settle<Float>(stiffness = 520f, damping = .7f), label = "tool")
+    val bg by animateColorAsState(if (on) Color.White else Color.Transparent, settle(stiffness = 420f, damping = .85f), label = "toolBg")
+    Box(Modifier.graphicsLayer { scaleX = press; scaleY = press }.size(52.dp).clip(CircleShape).background(bg).clickable(touch, null, onClick = onClick), Alignment.Center) {
         val color = if (on) Color.Black else Color.White
         Canvas(Modifier.size(22.dp)) {
             val u = size.width / 24
@@ -277,10 +284,16 @@ fun Assistant(store: Store, noteId: Long? = null, close: () -> Unit) {
             Chat.forEachIndexed { i, (mine, text) ->
                 key(i) {
                     val pop = remember { Animatable(0f) }
-                    LaunchedEffect(Unit) { pop.animateTo(1f, spring(.65f, 320f)) }
+                    LaunchedEffect(Unit) { pop.animateTo(1f, settle<Float>(stiffness = 320f, damping = .78f)) }
                     Box(Modifier.fillMaxWidth(), if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
                         Text(text, style = style(16, if (mine) Color.Black else Color.White),
-                            modifier = Modifier.graphicsLayer { translationX = scatter.value * (if (i % 2 == 0) 400f else -400f); rotationZ = scatter.value * (if (i % 2 == 0) 25f else -25f); alpha = 1f - scatter.value }.offset(x = ((1 - pop.value) * if (mine) 60 else -60).dp).widthIn(max = 290.dp)
+                            modifier = Modifier.graphicsLayer {
+                                translationX = scatter.value * (if (i % 2 == 0) 400f else -400f)
+                                rotationZ = scatter.value * (if (i % 2 == 0) 25f else -25f)
+                                alpha = 1f - scatter.value
+                                val s = .92f + .08f * pop.value
+                                scaleX = s; scaleY = s
+                            }.offset(x = ((1 - pop.value) * if (mine) 60 else -60).dp).widthIn(max = 290.dp)
                                 .clip(RoundedCornerShape(24.dp)).background(if (mine) Cfg.accent else Color(0xFF1D1D1D)).padding(14.dp))
                     }
                 }

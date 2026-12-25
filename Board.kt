@@ -72,7 +72,7 @@ fun BoardLayer(board: Board) {
 private fun PieceView(board: Board, piece: Piece) {
     val current by rememberUpdatedState(piece)
     val pop = remember { Animatable(.2f) }
-    LaunchedEffect(Unit) { pop.animateTo(1f, spring(.5f, 300f)) }
+    LaunchedEffect(Unit) { pop.animateTo(1f, settle<Float>(stiffness = 320f, damping = .7f)) }
     Box(Modifier.offset { IntOffset(piece.x.roundToInt(), piece.y.roundToInt()) }
         .graphicsLayer(scaleX = piece.scale * pop.value, scaleY = piece.scale * pop.value, rotationZ = piece.turn)
         .then(if (board.selected == piece.id) Modifier.border(1.5.dp, if (piece.locked) Color.Red else Ink, RoundedCornerShape(12.dp)) else Modifier)
