@@ -232,7 +232,39 @@ fun Profile(store: Store) {
         Choice("Vibration", listOf("On" to true, "Off" to false), Cfg.vibrate) { Cfg.vibrate = it }
     } }
     Box(Modifier.cascade(8)) { Group("Voice typing") { VoiceSettings() } }
-    Box(Modifier.cascade(8)) { Pill("Reset look to default", false) { Cfg.reset() } }
+    Box(Modifier.cascade(9)) { Group("Backup") { BackupGroup(store) } }
+    Box(Modifier.cascade(10)) { Pill("Reset look to default", false) { Cfg.reset() } }
+}
+
+@Composable
+private fun BackupGroup(store: Store) {
+    val context = LocalContext.current
+    var status by remember { mutableStateOf("") }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) status = try {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(store.backup().toByteArray()) }
+            "Saved ${store.notes.size} notes to the file"
+        } catch (e: Throwable) { "Could not save: ${e.message}" }
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) status = try {
+            val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+            if (store.restore(text)) "Restored ${store.notes.size} notes" else "That file is not a Blip backup"
+        } catch (e: Throwable) { "Could not read: ${e.message}" }
+    }
+    Text("Keep a copy of your notes, tasks and folders in one file.", style = style(14, Color.Gray), modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill("Export backup", false) { status = "Choose where to save"; export.launch("blip-backup.json") }
+        Pill("Restore", false) { restore.launch(arrayOf("*/*")) }
+    }
+    if (status.isNotEmpty()) Text(status, style = style(14, Color.Gray), modifier = Modifier.padding(top = 12.dp))
+}
+
+fun shareNote(context: Context, note: Note) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(android.content.Intent.EXTRA_SUBJECT, note.title)
+        .putExtra(android.content.Intent.EXTRA_TEXT, (note.title.ifEmpty { "Untitled" } + "\n\n" + note.body).trim())
+    context.startActivity(android.content.Intent.createChooser(send, "Share note"))
 }
 
 @Composable

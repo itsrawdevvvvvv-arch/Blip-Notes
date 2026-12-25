@@ -33,6 +33,7 @@ object Nav {
     var tab by mutableStateOf(0)
     var folder by mutableStateOf("All")
     val seen = mutableSetOf<Long>()
+    val scrolls = List(5) { ScrollState(0) }
 }
 
 val LocalPage = compositionLocalOf<AnimatedVisibilityScope?> { null }

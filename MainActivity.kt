@@ -62,33 +62,85 @@ class Store(private val prefs: SharedPreferences) {
             notes.add(Note(3, "Video script", "Hook, story, payoff, call to action.", 3, "Work"))
             tasks.add(Task(1, "Write the script"))
             tasks.add(Task(2, "Record voiceover"))
-        } else {
-            val o = JSONObject(saved)
-            val f = o.getJSONArray("folders")
-            for (i in 0 until f.length()) folders.add(f.getString(i))
-            val n = o.getJSONArray("notes")
-            for (i in 0 until n.length()) n.getJSONObject(i).let {
-                notes.add(Note(it.getLong("id"), it.getString("t"), it.getString("b"), it.getInt("c"), it.getString("k"), it.getBoolean("p")))
-            }
-            val t = o.getJSONArray("tasks")
-            for (i in 0 until t.length()) t.getJSONObject(i).let {
-                tasks.add(Task(it.getLong("id"), it.getString("t"), it.getBoolean("d")))
-            }
+        } else read(JSONObject(saved))
+    }
+
+    private fun read(o: JSONObject) {
+        val f = o.optJSONArray("folders") ?: JSONArray()
+        for (i in 0 until f.length()) folders.add(f.getString(i))
+        val n = o.optJSONArray("notes") ?: JSONArray()
+        for (i in 0 until n.length()) n.getJSONObject(i).let {
+            notes.add(Note(it.getLong("id"), it.optString("t"), it.optString("b"), it.optInt("c").mod(5), it.optString("k"), it.optBoolean("p")))
+        }
+        val t = o.optJSONArray("tasks") ?: JSONArray()
+        for (i in 0 until t.length()) t.getJSONObject(i).let {
+            tasks.add(Task(it.getLong("id"), it.optString("t"), it.optBoolean("d")))
         }
     }
 
-    fun save() {
+    fun data(): JSONObject {
         val n = JSONArray()
         notes.forEach { n.put(JSONObject().put("id", it.id).put("t", it.title).put("b", it.body).put("c", it.color).put("k", it.folder).put("p", it.pinned)) }
         val t = JSONArray()
         tasks.forEach { t.put(JSONObject().put("id", it.id).put("t", it.text).put("d", it.done)) }
-        prefs.edit().putString("data", JSONObject().put("notes", n).put("tasks", t).put("folders", JSONArray(folders.toList())).toString()).apply()
+        return JSONObject().put("notes", n).put("tasks", t).put("folders", JSONArray(folders.toList()))
+    }
+
+    fun save() { prefs.edit().putString("data", data().toString()).apply() }
+
+    /* one file holding notes, tasks and folders */
+    fun backup(): String = JSONObject().put("app", "blip-notes").put("version", 1).put("data", data()).toString()
+
+    /* reads a backup back in; returns false and changes nothing when the file is not ours */
+    fun restore(text: String): Boolean {
+        return try {
+            val o = JSONObject(text)
+            val d = o.optJSONObject("data") ?: o
+            val n = d.optJSONArray("notes") ?: return false
+            val t = d.optJSONArray("tasks") ?: JSONArray()
+            val f = d.optJSONArray("folders") ?: JSONArray()
+            val newNotes = mutableListOf<Note>()
+            for (i in 0 until n.length()) n.getJSONObject(i).let {
+                newNotes.add(Note(it.getLong("id"), it.optString("t"), it.optString("b"), it.optInt("c").mod(5), it.optString("k"), it.optBoolean("p")))
+            }
+            val newTasks = mutableListOf<Task>()
+            for (i in 0 until t.length()) t.getJSONObject(i).let { newTasks.add(Task(it.getLong("id"), it.optString("t"), it.optBoolean("d"))) }
+            val newFolders = mutableListOf<String>()
+            for (i in 0 until f.length()) newFolders.add(f.getString(i))
+            notes.clear(); notes.addAll(newNotes); tasks.clear(); tasks.addAll(newTasks)
+            folders.clear(); folders.addAll(newFolders); save()
+            true
+        } catch (e: Throwable) { false }
     }
 
     fun update(note: Note) {
         val i = notes.indexOfFirst { it.id == note.id }
         if (i >= 0) { notes[i] = note; save() }
     }
+}
+
+/* card preview: markup marks are dropped, lines join into one */
+fun cleanPreview(body: String) = body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+    .joinToString(" ") { line ->
+        line.removePrefix("○ ").removePrefix("• ").removePrefix("- ")
+            .removePrefix("### ").removePrefix("## ").removePrefix("# ")
+            .replace("**", "").replace("__", "").replace("==", "").replace("*", "")
+    }
+
+fun wordCount(body: String) = body.replace(Regex("[○•#*=_]"), " ").split(Regex("\\s+")).count { it.isNotBlank() }
+
+/* marks every hit of the query inside a text */
+fun marked(text: String, query: String): AnnotatedString {
+    if (query.isBlank()) return AnnotatedString(text)
+    val out = AnnotatedString.Builder(text)
+    var at = 0
+    while (true) {
+        val i = text.indexOf(query, at, ignoreCase = true)
+        if (i < 0) break
+        out.addStyle(SpanStyle(background = Ink, color = Color.White), i, i + query.length)
+        at = i + query.length
+    }
+    return out.toAnnotatedString()
 }
 
 class MainActivity : ComponentActivity() {
@@ -146,6 +198,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
     var deleted by remember { mutableStateOf<Pair<Int, Note>?>(null) }
     var burst by remember { mutableStateOf<Burst?>(null) }
     var chat by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(0) }
     BackHandler(chat) { chat = false }
     BackHandler(sheet || naming != null) { sheet = false; naming = null }
     LaunchedEffect(deleted) { if (deleted != null) { delay(4500); deleted = null } }
@@ -157,7 +210,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
             (slideInHorizontally(spring(.9f, 380f)) { side * it / 7 } + fadeIn(tween(ms(220), ms(60)))) togetherWith
                 (slideOutHorizontally(tween(ms(220), easing = Smooth)) { -side * it / 9 } + fadeOut(tween(ms(110)))) using SizeTransform(clip = false)
         }) { page ->
-            val scroll = rememberScrollState()
+            val scroll = Nav.scrolls[page]
             var last by remember { mutableStateOf(page) }
             if (tab != page) last = tab
             val direction = if (tab == page) 1 else if (last > page) 1 else -1
@@ -178,12 +231,19 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
                             }) { Nav.seen.clear(); folder = f }
                         }
                         Pill("+ Folder", false) { naming = "" }
+                        Pill(when (sort) { 1 -> "Oldest first"; 2 -> "A to Z"; else -> "Newest first" }, false) { sort = (sort + 1) % 3 }
                     }
-                    val list = store.notes.filter { folder == "All" || it.folder == folder }.sortedByDescending { it.pinned }
+                    val inFolder = store.notes.filter { folder == "All" || it.folder == folder }
+                    val list = when (sort) {
+                        1 -> inFolder.reversed()
+                        2 -> inFolder.sortedBy { it.title.lowercase() }
+                        else -> inFolder
+                    }.sortedByDescending { it.pinned }
+                    if (list.isEmpty()) Text("No notes here yet. Tap + New to start one.", style = style(16, Color.Gray), modifier = Modifier.padding(top = 8.dp))
                     Column(verticalArrangement = Arrangement.spacedBy((-Cfg.overlap).dp)) {
                         list.forEachIndexed { i, n ->
                             key(n.id) {
-                                NoteCard(i + 1, n, shared, visible, tab == 0, { open(n.id) }) {
+                                NoteCard(i + 1, n, shared, visible, tab == 0, "", { open(n.id) }) {
                                     deleted = store.notes.indexOf(n) to n
                                     store.notes.remove(n); store.save()
                                 }
@@ -201,11 +261,12 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
                         }
                     }
                     val found = store.notes.filter { (it.title + " " + it.body).contains(query, ignoreCase = true) }
+                    Text(if (query.isBlank()) "${found.size} notes" else "${found.size} matching", style = style(13, Color.Gray), modifier = Modifier.padding(bottom = 10.dp))
                     if (found.isEmpty()) Text("No notes match. Try another word.", style = style(16, Color.Gray))
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         found.forEachIndexed { i, n ->
                             key(n.id) {
-                                NoteCard(i + 1, n, shared, visible, tab == 2, { open(n.id) }) {
+                                NoteCard(i + 1, n, shared, visible, tab == 2, query, { open(n.id) }) {
                                     deleted = store.notes.indexOf(n) to n
                                     store.notes.remove(n); store.save()
                                 }
@@ -290,7 +351,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
     }
 
 @Composable
-fun NoteCard(number: Int, n: Note, shared: SharedTransitionScope, visible: AnimatedVisibilityScope, morph: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
+fun NoteCard(number: Int, n: Note, shared: SharedTransitionScope, visible: AnimatedVisibilityScope, morph: Boolean, query: String, onOpen: () -> Unit, onDelete: () -> Unit) {
     var area by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val shatter = LocalShatter.current
     val scope = rememberCoroutineScope()
@@ -321,9 +382,9 @@ fun NoteCard(number: Int, n: Note, shared: SharedTransitionScope, visible: Anima
             }.padding(horizontal = 18.dp, vertical = 22.dp)) {
             if (Cfg.labels) Text(n.folder, style = style(12, Ink.copy(alpha = .55f)), modifier = Modifier.align(Alignment.TopEnd))
             Column(Modifier.padding(end = if (Cfg.labels) 70.dp else 0.dp)) {
-                Text(n.title.ifEmpty { "Untitled" }, style = style(23, Ink, 500), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(marked(n.title.ifEmpty { "Untitled" }, query), style = style(23, Ink, 500), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))
-                Text(n.body.replace('\n', ' '), style = style(14, Ink.copy(alpha = .7f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(marked(cleanPreview(n.body), query), style = style(14, Ink.copy(alpha = .7f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -344,13 +405,18 @@ fun Today(store: Store) {
     store.tasks.forEachIndexed { i, t ->
         Row(Modifier.cascade(i + 2).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(if (t.done) Cards[2] else Color(0xFF1D1D1D)).clickable {
-                store.tasks[i] = t.copy(done = !t.done); store.save()
+                val j = store.tasks.indexOfFirst { it.id == t.id }
+                if (j >= 0) { store.tasks[j] = store.tasks[j].copy(done = !t.done); store.save() }
             }, Alignment.Center) { Text("${i + 1}", style = style(16, if (t.done) Color.Black else Color.White)) }
             Row(Modifier.padding(start = 12.dp).weight(1f).clip(RoundedCornerShape(26.dp)).background(Color(0xFF191919)).padding(20.dp)) {
-                Field(t.text, "Task", style(17, if (t.done) Color.Gray else Color.White), Modifier.weight(1f)) {
-                    store.tasks[i] = t.copy(text = it); store.save()
+                Field(t.text, "Task", style(17, if (t.done) Color.Gray else Color.White), Modifier.weight(1f)) { text ->
+                    val j = store.tasks.indexOfFirst { it.id == t.id }
+                    if (j >= 0) { store.tasks[j] = store.tasks[j].copy(text = text); store.save() }
                 }
-                Text("✕", style = style(16, Color.Gray), modifier = Modifier.clickable { store.tasks.remove(t); store.save() })
+                Text("✕", style = style(16, Color.Gray), modifier = Modifier.clickable {
+                    val j = store.tasks.indexOfFirst { it.id == t.id }
+                    if (j >= 0) { store.tasks.removeAt(j); store.save() }
+                })
             }
         }
     }
@@ -361,6 +427,9 @@ fun Today(store: Store) {
         Pill("Add", true) {
             if (draft.isNotBlank()) { store.tasks.add(Task(System.currentTimeMillis(), draft.trim())); store.save(); draft = "" }
         }
+    }
+    if (store.tasks.any { it.done }) Row(Modifier.padding(top = 10.dp)) {
+        Pill("Clear done", false) { store.tasks.removeAll { it.done }; store.save() }
     }
 }
 
@@ -411,7 +480,7 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
         Box(Modifier.rise(2, wait = 180).weight(1f).fillMaxWidth()) {
         Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             val look = style(Cfg.textSize.toInt(), Ink).copy(lineHeight = (Cfg.textSize * 1.6f).sp)
-            BasicTextField(if (field.text == note.body) field else TextFieldValue(note.body), { field = it; change(note.copy(body = it.text)) },
+            BasicTextField(if (field.text == note.body) field else TextFieldValue(note.body, androidx.compose.ui.text.TextRange(note.body.length)), { field = it; change(note.copy(body = it.text)) },
                 Modifier.fillMaxWidth().heightIn(min = 300.dp).drawBehind {
                     if (Cfg.ruled) {
                         val step = (Cfg.textSize * 1.6f).sp.toPx()
@@ -423,7 +492,7 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
         BoardLayer(board)
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween) {
-            Text("${note.body.split(Regex("\\s+")).count { it.isNotBlank() }} words", style = style(13, Color.Gray))
+            Text("${wordCount(note.body)} words", style = style(13, Color.Gray))
             Text("Folder: ${note.folder.ifEmpty { "None" }}", style = style(13, Color.Gray), modifier = Modifier.clickable {
                 val all = listOf("") + store.folders
                 change(note.copy(folder = all[(all.indexOf(note.folder) + 1) % all.size]))
@@ -441,6 +510,7 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
         AnimatedVisibility(tray == 3) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
             Pill("Save TXT", false) { saveText.launch("${note.title.ifEmpty { "note" }}.txt") }
             Pill("Save PNG", false) { saveImage.launch("${note.title.ifEmpty { "note" }}.png") }
+            Pill("Share", false) { shareNote(context, note) }
             Pill("Delete", false) { store.notes.removeAll { it.id == id }; store.save(); close() }
         } }
         Row(Modifier.fillMaxWidth().clip(CircleShape).background(Color.Black).padding(6.dp), Arrangement.SpaceBetween) {

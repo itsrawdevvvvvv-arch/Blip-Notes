@@ -48,6 +48,7 @@ object Markup : VisualTransformation {
             for (i in b - close until b) hidden[i] = true
             looks.add(Triple(look, a, b))
         }
+        find("^## .*$", SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold), 3, 0)
         find("^# .*$", SpanStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold), 2, 0)
         find("\\*\\*[^*\\n]+\\*\\*", SpanStyle(fontWeight = FontWeight.Bold), 2, 2)
         find("(?<!\\*)\\*(?!\\*)[^*\\n]+(?<!\\*)\\*(?!\\*)", SpanStyle(fontStyle = FontStyle.Italic), 1, 1)
