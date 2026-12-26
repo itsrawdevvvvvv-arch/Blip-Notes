@@ -113,7 +113,7 @@ fun AnimatedVisibilityScope.circleReveal(x: Float, y: Float): Modifier {
     }, label = "circleReveal") { if (it == EnterExitState.Visible) 1f else 0f }
     return Modifier.clip(GenericShape { size, _ ->
         val radius = (20f + p * 1.6f * maxOf(size.width, size.height)).coerceAtLeast(0f)
-        addOval(Rect(Offset(size.width * x, size.height * y), radius))
+        addOval(Rect(size.width * x - radius, size.height * y - radius, size.width * x + radius, size.height * y + radius))
     })
 }
 
