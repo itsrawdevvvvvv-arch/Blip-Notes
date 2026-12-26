@@ -192,8 +192,9 @@ fun Field(value: String, hint: String, textStyle: TextStyle, modifier: Modifier 
     val centred = textStyle.textAlign == TextAlign.Center
     BasicTextField(value, onChange, modifier, textStyle = textStyle, cursorBrush = SolidColor(textStyle.color),
         decorationBox = { inner ->
-            Box(Modifier.fillMaxWidth().propagateMinConstraints(true),
-                contentAlignment = if (centred) Alignment.Center else Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth(),
+                contentAlignment = if (centred) Alignment.Center else Alignment.CenterStart,
+                propagateMinConstraints = true) {
                 if (value.isEmpty()) Text(hint, style = textStyle, modifier = Modifier.alpha(.35f))
                 inner()
             }
