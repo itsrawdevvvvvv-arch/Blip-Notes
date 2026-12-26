@@ -99,6 +99,12 @@ object Cfg {
         true
     } catch (e: Throwable) { false }
 
+    /* colours only back to the HTML defaults, other settings untouched */
+    fun resetColours() {
+        accent = Color.White; bg = Color.Black
+        Cards.clear(); Cards.addAll(defaults); save()
+    }
+
     fun reset() {
         radius = 32f; overlap = 54f; height = 150f; textSize = 19f; titleSize = 58f; titleWeight = 400f
         accent = Color.White; bg = Color.Black; pattern = 0; ruled = false; speed = 1f
@@ -180,7 +186,11 @@ fun Profile(store: Store) {
             BitmapFactory.decodeFile(file.path, small)?.asImageBitmap()
         }
     }
-    Text("Profile", style = style(Cfg.titleSize.toInt(), weight = Cfg.titleWeight.toInt()), modifier = Modifier.cascade(0))
+    Row(Modifier.cascade(0), verticalAlignment = Alignment.CenterVertically) {
+        LogoImage(54)
+        Spacer(Modifier.width(14.dp))
+        Text("Profile", style = style(Cfg.titleSize.toInt(), weight = Cfg.titleWeight.toInt()))
+    }
     Column(Modifier.cascade(1).padding(vertical = 22.dp).fillMaxWidth().clip(RoundedCornerShape(Cfg.radius.dp))
         .background(Brush.linearGradient(listOf(Color.White, Cfg.accent))).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(128.dp).clip(CircleShape).background(Ink).clickable { picker.launch("image/*") }, Alignment.Center) {
@@ -207,6 +217,9 @@ fun Profile(store: Store) {
                 clipboard.setText(androidx.compose.ui.text.AnnotatedString("Make a dark notes app palette. Reply with only JSON like {\"background\":\"#000000\",\"accent\":\"#ffffff\",\"cards\":[\"#f08056\",\"#f8d548\",\"#a9d86e\",\"#94b9ee\",\"#f6ecc9\"]}. background very dark, accent and 5 cards light. Theme: "))
             }
             Pill(status, true) { status = if (importPalette(paste)) "Applied" else "Invalid JSON" }
+        }
+        Row(Modifier.padding(top = 8.dp)) {
+            Pill("Reset colours to default", false) { Cfg.resetColours(); status = "Default colours back" }
         }
         Choice("Pattern", listOf("Dots" to 0, "Lines" to 1, "Plain" to 2), Cfg.pattern) { Cfg.pattern = it }
         Swatches("Background", listOf(Color.Black, Color(0xFF0B1024), Color(0xFF08170F), Color(0xFF180B1B)), Cfg.bg) { Cfg.bg = it }

@@ -26,6 +26,11 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 val Smooth = CubicBezierEasing(.32f, .72f, 0f, 1f)
+/* exact easings from Dev's original HTML: E, S2 and the CSS transitions */
+val HtmlS2 = CubicBezierEasing(.3f, 1.45f, .4f, 1f)
+val HtmlBounce = CubicBezierEasing(.3f, 2f, .4f, 1f)
+val HtmlPill = CubicBezierEasing(.35f, 1.5f, .4f, 1f)
+val HtmlBar = CubicBezierEasing(.3f, 1.4f, .4f, 1f)
 fun ms(base: Int) = (base / Cfg.speed).toInt()
 
 /* one spring for everything that grows or settles: quick, with a little overshoot */
@@ -41,6 +46,7 @@ object Nav {
     var tab by mutableStateOf(0)
     var folder by mutableStateOf("All")
     val seen = mutableSetOf<Long>()
+    val cardBounds = mutableStateMapOf<Long, Rect>()
     val scrolls = List(5) { ScrollState(0) }
 }
 
@@ -48,34 +54,74 @@ val LocalPage = compositionLocalOf<AnimatedVisibilityScope?> { null }
 val LocalDirection = compositionLocalOf { 1 }
 
 /* items settle in one after another, the way cards rise in a row */
+/* HTML row entrance: translateY(-14px) scale(.94), 420ms, delay i*55, S2 */
 @Composable
-fun Modifier.cascade(index: Int): Modifier = rise(index, from = .96f, wait = 20)
+fun Modifier.cascade(index: Int): Modifier {
+    val p = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(ms(minOf(index, 12) * 55).toLong())
+        p.animateTo(1f, tween(ms(420), easing = HtmlS2))
+    }
+    return graphicsLayer {
+        val k = 1f - p.value
+        translationY = -14.dp.toPx() * k
+        scaleX = .94f + .06f * p.value
+        scaleY = scaleX
+        alpha = p.value.coerceIn(0f, 1f)
+    }
+}
 
 /* a soft rise, once */
+/* HTML card entrance: translateX(+-60px) rotate(+-9deg) scale(.7), 700ms, delay i*70, S2.
+   With wait set (sheet options): scale(.6) rotate(-6deg), 500ms, delay 120+i*45, S2. */
 @Composable
 fun Modifier.rise(index: Int, tilt: Float = 0f, from: Float = .85f, wait: Int = 0, skip: Boolean = false): Modifier {
     val p = remember { Animatable(if (skip) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (p.value < 1f) {
-            delay(ms(minOf(index, 10) * 35 + wait / 2).toLong())
-            p.animateTo(1f, settle(stiffness = 300f, damping = .8f))
+            if (wait > 0) {
+                delay(ms(wait + index * 45).toLong())
+                p.animateTo(1f, tween(ms(500), easing = HtmlS2))
+            } else {
+                delay(ms(minOf(index, 12) * 70).toLong())
+                p.animateTo(1f, tween(ms(700), easing = HtmlS2))
+            }
         }
     }
     return graphicsLayer {
         val k = 1f - p.value
-        translationY = 30.dp.toPx() * k
-        rotationZ = tilt * k
-        scaleX = from + (1f - from) * p.value
+        if (wait > 0) {
+            rotationZ = tilt * k
+            scaleX = from + (1f - from) * p.value
+        } else {
+            val dir = if (index % 2 == 0) -1f else 1f
+            translationX = 60.dp.toPx() * dir * k
+            rotationZ = 9f * dir * k
+            scaleX = .7f + .3f * p.value
+        }
         scaleY = scaleX
         alpha = p.value.coerceIn(0f, 1f)
     }
+}
+
+/* HTML AI chat reveal: clip-path circle(20px -> 160%) at the AI button, 600ms in, 450ms out */
+@Composable
+fun AnimatedVisibilityScope.circleReveal(x: Float, y: Float): Modifier {
+    val p by transition.animateFloat(transitionSpec = {
+        if (targetState == EnterExitState.Visible) tween(ms(600), easing = Smooth)
+        else tween(ms(450), easing = Smooth)
+    }, label = "circleReveal") { if (it == EnterExitState.Visible) 1f else 0f }
+    return Modifier.clip(GenericShape { size, _ ->
+        val radius = (20f + p * 1.6f * maxOf(size.width, size.height)).coerceAtLeast(0f)
+        addOval(Rect(Offset(size.width * x, size.height * y), radius))
+    })
 }
 
 /* panels grow from the corner that opened them */
 @Composable
 fun AnimatedVisibilityScope.reveal(x: Float, y: Float): Modifier {
     val p by transition.animateFloat(transitionSpec = {
-        if (targetState == EnterExitState.Visible) spring(.78f, 420f * Cfg.speed * Cfg.speed) else tween(ms(200), easing = Smooth)
+        if (targetState == EnterExitState.Visible) tween(ms(600), easing = Smooth) else tween(ms(520), easing = Smooth)
     }, label = "reveal") { if (it == EnterExitState.Visible) 1f else 0f }
     return Modifier.graphicsLayer {
         transformOrigin = TransformOrigin(x, y)

@@ -195,17 +195,50 @@ fun App(store: Store, incoming: Long? = null) {
     LaunchedEffect(open) { if (open != null) last = open }
     LaunchedEffect(incoming) { if (incoming != null) open = incoming }
     val shown = open ?: last
-    val homeScale by animateFloatAsState(if (open != null) .94f else 1f, tween(ms(450), easing = Smooth), label = "homeScale")
-    val homeDim by animateFloatAsState(if (open != null) .45f else 0f, tween(ms(450), easing = Smooth), label = "homeDim")
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = homeScale; scaleY = homeScale }) {
-            Home(store) { open = it }
+    /* HTML openEd/closeEd: clip-path morphs from the tapped card to full screen,
+       600ms in / 560ms out, easing E. The card itself never moves and home stays
+       composed underneath, so there is no overlap pop like the old shared-element. */
+    val morph = remember { Animatable(0f) }
+    LaunchedEffect(open) {
+        if (open != null) {
+            morph.snapTo(0f)
+            morph.animateTo(1f, tween(ms(600), easing = Smooth))
+        } else if (last != null) {
+            morph.animateTo(0f, tween(ms(560), easing = Smooth))
+            last = null
         }
-        if (homeDim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = homeDim)))
-        AnimatedVisibility(open != null,
-            enter = slideInVertically(tween(ms(480), easing = Smooth)) { -it } + fadeIn(tween(ms(160))),
-            exit = slideOutVertically(tween(ms(400), easing = Smooth)) { -it } + fadeOut(tween(ms(200), delayMillis = ms(160)))) {
-            shown?.let { id -> Editor(store, id) { open = null } }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Home(store) { open = it }
+        val id = shown
+        if (id != null && (open != null || morph.value > 0f)) {
+            val p = morph.value
+            val bounds = Nav.cardBounds[id]
+            val noteColor = Cards[store.notes.firstOrNull { it.id == id }?.color ?: 4]
+            val paper = lerp(noteColor, Color(0xFFFDF8E6), .55f)
+            Box(Modifier.fillMaxSize()
+                .clip(GenericShape { size, _ ->
+                    val b = bounds ?: androidx.compose.ui.geometry.Rect(
+                        size.width * .2f, size.height * .35f, size.width * .8f, size.height * .55f)
+                    val left = b.left * (1f - p)
+                    val top = b.top * (1f - p)
+                    val right = b.right + (size.width - b.right) * p
+                    val bottom = b.bottom + (size.height - b.bottom) * p
+                    addRoundRect(androidx.compose.ui.geometry.RoundRect(
+                        left, top, right, bottom,
+                        androidx.compose.ui.geometry.CornerRadius(Cfg.radius * 2.5f * (1f - p))))
+                })
+                .background(lerp(noteColor, paper, p))) {
+                Box(Modifier.fillMaxSize().graphicsLayer {
+                    /* HTML editor children: opacity 0 scale(.92) -> 1, delayed */
+                    val child = ((p - .3f) / .7f).coerceIn(0f, 1f)
+                    alpha = child
+                    scaleX = .92f + .08f * child
+                    scaleY = scaleX
+                }) {
+                    Editor(store, id) { open = null }
+                }
+            }
         }
     }
 }
@@ -277,7 +310,10 @@ fun Home(store: Store, open: (Long) -> Unit) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 14.dp, end = 14.dp, top = 24.dp, bottom = 130.dp)) {
                 if (page == 0) {
                     Text(SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(Date()), style = style(15, Color.Gray), modifier = Modifier.cascade(0))
-                    Text("My\nNotes", style = style(Cfg.titleSize.toInt(), weight = Cfg.titleWeight.toInt()), modifier = Modifier.cascade(0))
+                    Row(Modifier.cascade(0), verticalAlignment = Alignment.CenterVertically) {
+                        Text("My\nNotes", style = style(Cfg.titleSize.toInt(), weight = Cfg.titleWeight.toInt()), modifier = Modifier.weight(1f))
+                        LogoImage(64)
+                    }
                     Row(Modifier.cascade(1).padding(vertical = 22.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                         (listOf("All") + store.folders).forEach { f ->
                             Pill(f, f == folder, onHold = {
@@ -347,7 +383,7 @@ fun Home(store: Store, open: (Long) -> Unit) {
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(Modifier.clip(CircleShape).background(Color(0xFF232323)).padding(6.dp)) {
                 val order = listOf(0, 1, 4, 2, 3)
-                val slide by animateDpAsState((order.indexOf(tab) * 44).dp, glide<Dp>(stiffness = 340f, damping = .7f), label = "slide")
+                val slide by animateDpAsState((order.indexOf(tab) * 44).dp, tween(ms(500), easing = HtmlPill), label = "slide")
                 Box {
                     Box(Modifier.offset(x = slide).size(40.dp).clip(CircleShape).background(Cfg.accent))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { order.forEach { i -> TabIcon(i, tab == i) { tab = i } } }
@@ -381,7 +417,7 @@ fun Home(store: Store, open: (Long) -> Unit) {
                     .chunked(2).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.forEach { (name, body, color) ->
-                                Box(Modifier.weight(1f).rise(color, if (color % 2 == 0) -5f else 5f, .72f, 140).height(118.dp).clip(RoundedCornerShape(32.dp)).background(Cards[color]).clickable {
+                                Box(Modifier.weight(1f).rise(color, -6f, .6f, 120).height(118.dp).clip(RoundedCornerShape(32.dp)).background(Cards[color]).clickable {
                                     val n = Note(System.currentTimeMillis(), "", body, color, if (folder == "All") "" else folder)
                                     store.notes.add(0, n); store.save(); sheet = false; open(n.id)
                                 }.padding(18.dp)) { Text(name, style = style(22, Ink, 500)) }
@@ -392,8 +428,8 @@ fun Home(store: Store, open: (Long) -> Unit) {
         }
 
         burst?.let { Shatter(it) { burst = null } }
-        AnimatedVisibility(chat, enter = fadeIn(tween(ms(620)), initialAlpha = .99f), exit = fadeOut(tween(ms(450)), targetAlpha = .99f)) {
-            Box(reveal(.9f, .05f)) { Assistant(store) { chat = false } }
+        AnimatedVisibility(chat, enter = fadeIn(tween(ms(600)), initialAlpha = .99f), exit = fadeOut(tween(ms(450)), targetAlpha = .99f)) {
+            Box(circleReveal(.92f, .05f)) { Assistant(store) { chat = false } }
         }
 
         naming?.let { name ->
@@ -438,7 +474,14 @@ fun NoteCard(number: Int, n: Note, query: String, onOpen: () -> Unit, onDelete: 
             .shadow((16 * lift.value).dp, RoundedCornerShape(Cfg.radius.dp), ambientColor = Cfg.accent, spotColor = Cfg.accent)
             .clip(RoundedCornerShape(Cfg.radius.dp)).background(Cards[n.color])
             .background(Brush.linearGradient(listOf(Color(0x80FFFFFF), Color.Transparent, Color(0x1C000000))))
-            .onGloballyPositioned { area = it.boundsInRoot() }
+            .drawBehind {
+                /* HTML .orb: radial highlight bottom-right, partly off-card */
+                drawCircle(
+                    Brush.radialGradient(listOf(Color.White, Color(0x55FFFFFF), Color(0x30000000)),
+                        Offset(size.width - 30.dp.toPx(), size.height - 28.dp.toPx()), 54.dp.toPx()),
+                    54.dp.toPx(), Offset(size.width - 30.dp.toPx(), size.height - 28.dp.toPx()))
+            }
+            .onGloballyPositioned { area = it.boundsInRoot(); Nav.cardBounds[n.id] = area }
             .drawWithContent { drawContent(); drawCircle(Color(0xCCE5383B), size.width * 1.2f * burn.value, Offset(size.width / 2, size.height / 3)) }
             .pointerInput(n.id) {
                 detectTapGestures(
@@ -499,7 +542,7 @@ fun NoteCard(number: Int, n: Note, query: String, onOpen: () -> Unit, onDelete: 
 @Composable
 fun Today(store: Store) {
     var draft by remember { mutableStateOf("") }
-    val progress by animateFloatAsState(if (store.tasks.isEmpty()) 0f else store.tasks.count { it.done }.toFloat() / store.tasks.size, glide<Float>(stiffness = 300f, damping = .6f), label = "p")
+    val progress by animateFloatAsState(if (store.tasks.isEmpty()) 0f else store.tasks.count { it.done }.toFloat() / store.tasks.size, tween(ms(700), easing = HtmlBar), label = "p")
     Text("Today", style = style(Cfg.titleSize.toInt(), weight = Cfg.titleWeight.toInt()), modifier = Modifier.cascade(0))
     Column(Modifier.cascade(1).padding(vertical = 22.dp).fillMaxWidth().clip(RoundedCornerShape(34.dp)).background(Color.White).padding(24.dp)) {
         Text("${(progress * 100).toInt().coerceIn(0, 100)}%", style = style(56, Color.Black))
@@ -511,8 +554,8 @@ fun Today(store: Store) {
     store.tasks.forEachIndexed { i, t ->
         Row(Modifier.cascade(i + 2).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val doneBg by animateColorAsState(if (t.done) Cards[2] else Color(0xFF1D1D1D), settle(stiffness = 400f, damping = .85f), label = "doneBg")
-            val donePop by animateFloatAsState(if (t.done) 1.12f else 1f, settle<Float>(stiffness = 420f, damping = .65f), label = "donePop")
-            Box(Modifier.size(44.dp).graphicsLayer { scaleX = donePop; scaleY = donePop }.clip(CircleShape).background(doneBg).clickable {
+            val doneSpin by animateFloatAsState(if (t.done) 360f else 0f, tween(ms(450), easing = HtmlBounce), label = "doneSpin")
+            Box(Modifier.size(44.dp).graphicsLayer { rotationZ = doneSpin }.clip(CircleShape).background(doneBg).clickable {
                 val j = store.tasks.indexOfFirst { it.id == t.id }
                 if (j >= 0) { store.tasks[j] = store.tasks[j].copy(done = !t.done); store.save() }
             }, Alignment.Center) { Text("${i + 1}", style = style(16, if (t.done) Color.Black else Color.White)) }
@@ -646,7 +689,7 @@ fun Editor(store: Store, id: Long, close: () -> Unit) {
                 change(note.copy(folder = all[(all.indexOf(note.folder) + 1) % all.size]))
             })
         }
-        val trayIn = fadeIn(tween(ms(150))) + slideInVertically(glide<IntOffset>(stiffness = 340f, damping = .82f)) { it / 3 }
+        val trayIn = fadeIn(tween(ms(420), easing = HtmlS2)) + scaleIn(tween(ms(420), easing = HtmlS2), initialScale = .6f) + slideInVertically(tween(ms(420), easing = HtmlS2)) { it / 2 }
         val trayOut = fadeOut(tween(ms(110))) + slideOutVertically(tween(ms(150), easing = Smooth)) { it / 4 }
         AnimatedVisibility(tray == 1 || board.selected != null, enter = trayIn, exit = trayOut) { Column { BoardTools(board) } }
         AnimatedVisibility(tray == 2, enter = trayIn, exit = trayOut) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
@@ -716,7 +759,7 @@ fun Editor(store: Store, id: Long, close: () -> Unit) {
             toast(if (asCover) "Drawing set as cover" else "Drawing added to note")
         },
         onCancel = { drawing = false })
-    AnimatedVisibility(helper, enter = fadeIn(tween(ms(620)), initialAlpha = .99f), exit = fadeOut(tween(ms(450)), targetAlpha = .99f)) {
+    AnimatedVisibility(helper, enter = fadeIn(tween(ms(600)), initialAlpha = .99f), exit = fadeOut(tween(ms(450)), targetAlpha = .99f)) {
         Box(reveal(.7f, .05f)) {
             Assistant(store, id) { helper = false; store.notes.firstOrNull { it.id == id }?.let { note = it } }
         }
