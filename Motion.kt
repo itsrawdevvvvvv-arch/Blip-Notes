@@ -26,19 +26,19 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 val Smooth = CubicBezierEasing(.32f, .72f, 0f, 1f)
-fun ms(base: Int) = (base * Cfg.speed).toInt()
+fun ms(base: Int) = (base / Cfg.speed).toInt()
 
 /* one spring for everything that grows or settles: quick, with a little overshoot */
 fun <T> settle(stiffness: Float = 420f, damping: Float = .78f): SpringSpec<T> =
-    spring(dampingRatio = damping, stiffness = stiffness / (Cfg.speed * Cfg.speed))
+    spring(dampingRatio = damping, stiffness = stiffness * Cfg.speed * Cfg.speed)
 
 /* the same feel for something that travels a longer way */
 fun <T> glide(stiffness: Float = 280f, damping: Float = .84f): SpringSpec<T> =
-    spring(dampingRatio = damping, stiffness = stiffness / (Cfg.speed * Cfg.speed))
+    spring(dampingRatio = damping, stiffness = stiffness * Cfg.speed * Cfg.speed)
 
 /* the note card and the editor are one container that changes its shape */
 fun boundsSpring(): SpringSpec<androidx.compose.ui.geometry.Rect> =
-    spring(.82f, 420f / (Cfg.speed * Cfg.speed))
+    spring(.82f, 420f * Cfg.speed * Cfg.speed)
 
 /* where the person is, kept while the editor is open */
 object Nav {
@@ -79,7 +79,7 @@ fun Modifier.rise(index: Int, tilt: Float = 0f, from: Float = .85f, wait: Int = 
 @Composable
 fun AnimatedVisibilityScope.reveal(x: Float, y: Float): Modifier {
     val p by transition.animateFloat(transitionSpec = {
-        if (targetState == EnterExitState.Visible) spring(.78f, 420f / (Cfg.speed * Cfg.speed)) else tween(ms(200), easing = Smooth)
+        if (targetState == EnterExitState.Visible) spring(.78f, 420f * Cfg.speed * Cfg.speed) else tween(ms(200), easing = Smooth)
     }, label = "reveal") { if (it == EnterExitState.Visible) 1f else 0f }
     return Modifier.graphicsLayer {
         transformOrigin = TransformOrigin(x, y)

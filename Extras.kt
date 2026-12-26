@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.io.File
 
@@ -71,7 +72,8 @@ object Cfg {
         bg = Color(p.getInt("bg", bg.toArgb()))
         pattern = p.getInt("pattern", 0)
         ruled = p.getBoolean("ruled", false)
-        speed = p.getFloat("speed", 1f)
+        val savedSpeed = p.getFloat("speed", 1f)
+        speed = if (savedSpeed == .7f) 1f / .7f else if (savedSpeed == 1.4f) 1f / 1.4f else savedSpeed.coerceIn(.1f, 2f)
         vibrate = p.getBoolean("vibrate", true)
         numbers = p.getBoolean("numbers", true)
         labels = p.getBoolean("labels", true)
@@ -125,7 +127,7 @@ fun TabIcon(kind: Int, selected: Boolean, onClick: () -> Unit) {
 private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp))
-        .background(Color(0xFF161616)).animateContentSize(spring(dampingRatio = .85f, stiffness = 300f / (Cfg.speed * Cfg.speed))).padding(20.dp)) {
+        .background(Color(0xFF161616)).animateContentSize(spring(dampingRatio = .85f, stiffness = 300f * Cfg.speed * Cfg.speed)).padding(20.dp)) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }, Arrangement.SpaceBetween) {
             Text(title, style = style(18)); Text(if (open) "−" else "+", style = style(18, Color.Gray))
         }
@@ -139,7 +141,7 @@ private fun Swatches(label: String, colors: List<Color>, current: Color, pick: (
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         colors.forEach { c ->
             val on = c == current
-            val ring by animateDpAsState(if (on) 3.dp else 1.dp, spring(dampingRatio = .78f, stiffness = 420f / (Cfg.speed * Cfg.speed)), label = "ring")
+            val ring by animateDpAsState(if (on) 3.dp else 1.dp, spring(dampingRatio = .78f, stiffness = 420f * Cfg.speed * Cfg.speed), label = "ring")
             val line by animateColorAsState(if (on) Color.Gray else Color(0x55FFFFFF), label = "ringLine")
             val pop by animateFloatAsState(if (on) 1.12f else 1f, settle<Float>(stiffness = 420f, damping = .65f), label = "swatchPop")
             Box(Modifier.size(42.dp).graphicsLayer { scaleX = pop; scaleY = pop }.clip(CircleShape).background(c)
@@ -182,8 +184,8 @@ fun Profile(store: Store) {
             else Text("+", style = style(48))
         }
         Spacer(Modifier.height(14.dp))
-        Field(Cfg.name, "Name", style(30, Ink, 600)) { Cfg.name = it.take(24); Cfg.save() }
-        Field(Cfg.bio, "Bio", style(14, Ink.copy(alpha = .6f))) { Cfg.bio = it.take(60); Cfg.save() }
+        Field(Cfg.name, "Name", style(30, Ink, 600).copy(textAlign = TextAlign.Center), Modifier.fillMaxWidth()) { Cfg.name = it.take(24); Cfg.save() }
+        Field(Cfg.bio, "Bio", style(14, Ink.copy(alpha = .6f)).copy(textAlign = TextAlign.Center), Modifier.fillMaxWidth()) { Cfg.bio = it.take(60); Cfg.save() }
         Text("${store.notes.size} notes, ${store.notes.count { it.pinned }} pinned, ${store.tasks.count { it.done }} tasks done",
             style = style(14, Ink, 500), modifier = Modifier.padding(top = 16.dp))
     }
@@ -237,7 +239,7 @@ fun Profile(store: Store) {
         Choice("Paper", listOf("Plain" to false, "Ruled" to true), Cfg.ruled) { Cfg.ruled = it }
     } }
     Box(Modifier.cascade(7)) { Group("Motion and feel") {
-        Choice("Animation speed", listOf("Fast" to .7f, "Normal" to 1f, "Slow" to 1.4f), Cfg.speed) { Cfg.speed = it }
+        SpeedSlider()
         Choice("Vibration", listOf("On" to true, "Off" to false), Cfg.vibrate) { Cfg.vibrate = it }
     } }
     Box(Modifier.cascade(8)) { Group("Voice typing") { VoiceSettings() } }
@@ -274,6 +276,23 @@ fun shareNote(context: Context, note: Note) {
         .putExtra(android.content.Intent.EXTRA_SUBJECT, note.title)
         .putExtra(android.content.Intent.EXTRA_TEXT, (note.title.ifEmpty { "Untitled" } + "\n\n" + note.body).trim())
     context.startActivity(android.content.Intent.createChooser(send, "Share note"))
+}
+
+/* one slider: 1x sits in the middle, 0.1x is slowest, 2x is fastest */
+@Composable
+private fun SpeedSlider() {
+    Text("Animation speed", style = style(14, Color.Gray), modifier = Modifier.padding(top = 16.dp))
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Text("%.2fx".format(Cfg.speed), style = style(26, weight = 500))
+        if (Cfg.speed != 1f) Pill("Back to 1x", false) { Cfg.speed = 1f; Cfg.save() }
+    }
+    Slider(Cfg.speed, { Cfg.speed = it.coerceIn(.1f, 2f) }, valueRange = .1f..2f, onValueChangeFinished = { Cfg.save() },
+        colors = SliderDefaults.colors(thumbColor = Cfg.accent, activeTrackColor = Cfg.accent))
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+        Text("0.1x slow", style = style(12, Color.Gray))
+        Text("1x", style = style(12, Color.Gray))
+        Text("2x fast", style = style(12, Color.Gray))
+    }
 }
 
 @Composable

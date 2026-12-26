@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -93,6 +94,8 @@ private fun cloud(c: Context, audio: FloatArray): String {
 
 private class Flag { @Volatile var on = false }
 
+private fun local(c: Context, audio: FloatArray) = String(Whisper.transcribe(model(c).path, audio), Charsets.UTF_8).trim()
+
 @Composable
 fun Mic(dark: Boolean = false, onText: (String) -> Unit) {
     val context = LocalContext.current
@@ -101,7 +104,7 @@ fun Mic(dark: Boolean = false, onText: (String) -> Unit) {
     val flag = remember { Flag() }
     var state by remember { mutableStateOf(0) }
     var level by remember { mutableStateOf(0f) }
-    val size by animateFloatAsState(level, spring(.5f, 400f), label = "level")
+    val size by animateFloatAsState(level, glide<Float>(stiffness = 400f, damping = .5f), label = "level")
     val spin = if (state == 2) {
         val turning by rememberInfiniteTransition(label = "work").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "spin")
         turning
@@ -110,40 +113,63 @@ fun Mic(dark: Boolean = false, onText: (String) -> Unit) {
     DisposableEffect(Unit) { onDispose { flag.on = false } }
     fun toast(t: String) = Toast.makeText(context, t, Toast.LENGTH_LONG).show()
 
+    /* records while you speak and types as you go: every ~1.5 s the audio so far is heard again
+       and only the new words are handed over, so the text keeps growing like a live dictation */
     fun start() {
         if (!online(context) && !model(context).exists()) return toast("Add a Groq key in AI, or download a model in Profile")
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return permission.launch(Manifest.permission.RECORD_AUDIO)
         state = 1; flag.on = true
         scope.launch {
+            val all = FloatArray(16000 * 60)
+            val count = java.util.concurrent.atomic.AtomicInteger(0)
+            val recorderJob = launch(Dispatchers.IO) {
+                val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+                val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT, maxOf(min, 32000))
+                val part = FloatArray(1600)
+                try {
+                    recorder.startRecording()
+                    while (flag.on && count.get() < all.size) {
+                        val n = recorder.read(part, 0, minOf(part.size, all.size - count.get()), AudioRecord.READ_BLOCKING)
+                        if (n <= 0) break
+                        synchronized(all) { part.copyInto(all, count.get(), 0, n); count.addAndGet(n) }
+                        level = (part.take(n).maxOf { kotlin.math.abs(it) } * 3f).coerceAtMost(1f)
+                    }
+                } finally { recorder.release() }
+            }
+            var heard = ""
+            suspend fun listen(): String {
+                val n = count.get()
+                if (n < 4800) return ""
+                val audio = synchronized(all) { all.copyOf(n) }
+                return try {
+                    withContext(Dispatchers.IO) {
+                        if (!online(context)) local(context, audio)
+                        else try { cloud(context, audio) } catch (e: Exception) { if (model(context).exists()) local(context, audio) else throw e }
+                    }
+                } catch (e: Throwable) { "" }
+            }
+            suspend fun deliver(full: String) {
+                val text = full.trim()
+                if (text.length <= heard.length) return
+                val add = text.substring(heard.length).trim()
+                heard = text
+                if (add.isEmpty()) return
+                val piece = withContext(Dispatchers.IO) { try { refine(context, add) } catch (e: Throwable) { add } }
+                result(piece.ifBlank { add })
+            }
             try {
-                val audio = withContext(Dispatchers.IO) {
-                    val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
-                    val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT, maxOf(min, 32000))
-                    val all = FloatArray(16000 * 60)
-                    var count = 0
-                    val part = FloatArray(1600)
-                    try {
-                        recorder.startRecording()
-                        while (flag.on && count < all.size) {
-                            val n = recorder.read(part, 0, minOf(part.size, all.size - count), AudioRecord.READ_BLOCKING)
-                            if (n <= 0) break
-                            part.copyInto(all, count, 0, n)
-                            count += n
-                            level = (part.take(n).maxOf { kotlin.math.abs(it) } * 3f).coerceAtMost(1f)
-                        }
-                    } finally { recorder.release() }
-                    all.copyOf(maxOf(count, 17600))
+                while (flag.on) {
+                    val spoken = count.get() / 16000f
+                    delay(if (!online(context)) 4000L else if (spoken < 30f) 1500L else 3000L)
+                    if (!flag.on) break
+                    deliver(listen())
                 }
                 state = 2; level = 0f
-                fun local() = String(Whisper.transcribe(model(context).path, audio), Charsets.UTF_8).trim()
-                val text = withContext(Dispatchers.IO) {
-                    if (!online(context)) local()
-                    else try { cloud(context, audio) } catch (e: Exception) { if (model(context).exists()) local() else throw e }
-                }
-                if (text.isEmpty()) toast("I could not hear any words")
-                else result(withContext(Dispatchers.IO) { refine(context, text) })
+                deliver(listen())
+                if (heard.isEmpty()) toast("I could not hear any words")
             } catch (e: Throwable) { toast("Voice typing failed: ${e.message}") }
             flag.on = false; state = 0
+            recorderJob.cancel()
         }
     }
 

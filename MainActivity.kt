@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
@@ -158,7 +159,8 @@ fun App(store: Store) {
     var open by remember { mutableStateOf<Long?>(null) }
     SharedTransitionLayout(Modifier.fillMaxSize().background(Color.Black)) {
         AnimatedContent(open, transitionSpec = {
-            fadeIn(tween(ms(240), delayMillis = ms(70))) togetherWith fadeOut(tween(ms(130)))
+            if (targetState == null) fadeIn(tween(ms(200), delayMillis = ms(260))) togetherWith fadeOut(tween(ms(110)))
+            else fadeIn(tween(ms(240), delayMillis = ms(70))) togetherWith fadeOut(tween(ms(130)))
         }, label = "note") { id ->
             if (id == null) Home(store, this@SharedTransitionLayout, this) { open = it }
             else Editor(store, id, this@SharedTransitionLayout, this) { open = null }
@@ -173,7 +175,7 @@ fun Pill(text: String, on: Boolean, onHold: () -> Unit = {}, onClick: () -> Unit
     val bg by animateColorAsState(if (on) Color.White else Color(0xFF1D1D1D), label = "pill")
     val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
-    val press by animateFloatAsState(if (pressed) .95f else 1f, spring(.65f, 600f), label = "press")
+    val press by animateFloatAsState(if (pressed) .95f else 1f, settle<Float>(stiffness = 600f, damping = .65f), label = "press")
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(Modifier.graphicsLayer { scaleX = press; scaleY = press }.height(48.dp).clip(CircleShape).background(bg).combinedClickable(touch, androidx.compose.foundation.LocalIndication.current, onClick = {
         if (Cfg.vibrate) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
@@ -261,7 +263,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
                     Box(Modifier.cascade(1).padding(vertical = 22.dp).fillMaxWidth().clip(CircleShape).background(Color(0xFF1D1D1D)).padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Field(query, "Search your notes", style(16), Modifier.weight(1f)) { query = it }
-                            Mic { query = it.trim().trimEnd('.') }
+                            Mic { query = (query + " " + it.trim()).trim().trimEnd('.') }
                         }
                     }
                     val found = store.notes.filter { (it.title + " " + it.body).contains(query, ignoreCase = true) }
@@ -410,7 +412,7 @@ fun NoteCard(number: Int, n: Note, shared: SharedTransitionScope, visible: Anima
 @Composable
 fun Today(store: Store) {
     var draft by remember { mutableStateOf("") }
-    val progress by animateFloatAsState(if (store.tasks.isEmpty()) 0f else store.tasks.count { it.done }.toFloat() / store.tasks.size, spring(.6f), label = "p")
+    val progress by animateFloatAsState(if (store.tasks.isEmpty()) 0f else store.tasks.count { it.done }.toFloat() / store.tasks.size, glide<Float>(stiffness = 300f, damping = .6f), label = "p")
     Text("Today", style = style(Cfg.titleSize.toInt(), weight = Cfg.titleWeight.toInt()), modifier = Modifier.cascade(0))
     Column(Modifier.cascade(1).padding(vertical = 22.dp).fillMaxWidth().clip(RoundedCornerShape(34.dp)).background(Color.White).padding(24.dp)) {
         Text("${(progress * 100).toInt().coerceIn(0, 100)}%", style = style(56, Color.Black))
@@ -469,21 +471,29 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
     var helper by remember { mutableStateOf(false) }
     var field by remember(id) { mutableStateOf(TextFieldValue(note.body)) }
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().then(bounds).background(paper).imePadding().padding(18.dp)) {
-        Row(Modifier.rise(0, wait = 180).fillMaxWidth(), Arrangement.SpaceBetween) {
+    Column(Modifier.fillMaxSize().then(bounds).background(paper).imePadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(Modifier.rise(0, wait = 180).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Pill("‹ Back", false) { close() }
-            Mic(dark = true) { said ->
-                val a = minOf(field.selection.min, note.body.length)
-                val result = note.body.substring(0, a) + said + " " + note.body.substring(a)
-                field = TextFieldValue(result, androidx.compose.ui.text.TextRange(a + said.length + 1))
-                change(note.copy(body = result))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Mic(dark = true) { said ->
+                    val piece = said.trim()
+                    if (piece.isNotEmpty()) {
+                        val a = minOf(field.selection.min, note.body.length)
+                        val before = note.body.substring(0, a)
+                        val after = note.body.substring(a)
+                        val gap = if (before.isEmpty() || before.last().isWhitespace()) "" else " "
+                        val result = before + gap + piece + " " + after
+                        field = TextFieldValue(result, androidx.compose.ui.text.TextRange(a + gap.length + piece.length + 1))
+                        change(note.copy(body = result))
+                    }
+                }
+                Pill("AI", false) { helper = true }
+                Pill(if (note.pinned) "Pinned" else "Pin", note.pinned) { change(note.copy(pinned = !note.pinned)) }
             }
-            Pill("AI", false) { helper = true }
-            Pill(if (note.pinned) "Pinned" else "Pin", note.pinned) { change(note.copy(pinned = !note.pinned)) }
         }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(10.dp))
         Field(note.title, "Title", style(52, Ink), Modifier.rise(1, wait = 180).fillMaxWidth()) { change(note.copy(title = it)) }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(8.dp))
         val board = remember(id) { Board(context, id) }
         var tray by remember { mutableStateOf(0) }
         fun wrap(mark: String, line: Boolean = false) {
@@ -496,21 +506,23 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
             field = TextFieldValue(result, androidx.compose.ui.text.TextRange(if (line) a + mark.length else b + mark.length))
             change(note.copy(body = result))
         }
-        Box(Modifier.rise(2, wait = 180).weight(1f).fillMaxWidth()) {
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            val look = style(Cfg.textSize.toInt(), Ink).copy(lineHeight = (Cfg.textSize * 1.6f).sp)
-            BasicTextField(if (field.text == note.body) field else TextFieldValue(note.body, androidx.compose.ui.text.TextRange(note.body.length)), { field = it; change(note.copy(body = it.text)) },
-                Modifier.fillMaxWidth().heightIn(min = 300.dp).drawBehind {
-                    if (Cfg.ruled) {
-                        val step = (Cfg.textSize * 1.6f).sp.toPx()
-                        var y = step
-                        while (y < size.height) { drawLine(Color(0x2215130D), Offset(0f, y), Offset(size.width, y)); y += step }
-                    }
-                }, textStyle = look, visualTransformation = Markup)
+        Box(Modifier.rise(2, wait = 180).weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            val pieceBottom by remember(board) { derivedStateOf { board.pieces.maxOfOrNull { it.y } ?: 0f } }
+            val minHeight = with(LocalDensity.current) { (pieceBottom + 160f).toDp() }
+            Box(Modifier.fillMaxWidth().heightIn(min = maxOf(300.dp, minHeight))) {
+                val look = style(Cfg.textSize.toInt(), Ink).copy(lineHeight = (Cfg.textSize * 1.6f).sp)
+                BasicTextField(if (field.text == note.body) field else TextFieldValue(note.body, androidx.compose.ui.text.TextRange(note.body.length)), { field = it; change(note.copy(body = it.text)) },
+                    Modifier.fillMaxWidth().heightIn(min = 300.dp).drawBehind {
+                        if (Cfg.ruled) {
+                            val step = (Cfg.textSize * 1.6f).sp.toPx()
+                            var y = step
+                            while (y < size.height) { drawLine(Color(0x2215130D), Offset(0f, y), Offset(size.width, y)); y += step }
+                        }
+                    }, textStyle = look, visualTransformation = Markup)
+                BoardLayer(board)
+            }
         }
-        BoardLayer(board)
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) {
             Text("${wordCount(note.body)} words", style = style(13, Color.Gray))
             Text("Folder: ${note.folder.ifEmpty { "None" }}", style = style(13, Color.Gray), modifier = Modifier.clickable {
                 val all = listOf("") + store.folders
@@ -524,9 +536,9 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
             Pill("Bold", false) { wrap("**") }
             Pill("Italic", false) { wrap("*") }
             Pill("Underline", false) { wrap("__") }
-            Pill("Heading", false) { wrap("# ", true) }
+            Pill("Heading", false) { wrap("**") }
             Pill("Mark", false) { wrap("==") }
-            Pill("Bullet", false) { wrap("• ", true) }
+            Pill("Checkbox", false) { wrap("☐ ", true) }
         } }
         AnimatedVisibility(tray == 3, enter = trayIn, exit = trayOut) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
             Pill("Save TXT", false) { saveText.launch("${note.title.ifEmpty { "note" }}.txt") }
@@ -534,12 +546,14 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
             Pill("Share", false) { shareNote(context, note) }
             Pill("Delete", false) { store.notes.removeAll { it.id == id }; store.save(); close() }
         } }
-        Row(Modifier.fillMaxWidth().clip(CircleShape).background(Color.Black).padding(6.dp), Arrangement.SpaceBetween) {
-            ToolIcon(0, tray == 1) { tray = if (tray == 1) 0 else 1 }
-            ToolIcon(1, tray == 2) { tray = if (tray == 2) 0 else 2 }
-            ToolIcon(2, false) { wrap("○ ", true) }
-            ToolIcon(3, false) { change(note.copy(color = (note.color + 1) % Cards.size)) }
-            ToolIcon(4, tray == 3) { tray = if (tray == 3) 0 else 3 }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.Center) {
+            Row(Modifier.clip(CircleShape).background(Color.Black).padding(horizontal = 6.dp, vertical = 3.dp), Arrangement.spacedBy(4.dp)) {
+                ToolIcon(0, tray == 1) { tray = if (tray == 1) 0 else 1 }
+                ToolIcon(1, tray == 2) { tray = if (tray == 2) 0 else 2 }
+                ToolIcon(2, false) { wrap("☐ ", true) }
+                ToolIcon(3, false) { change(note.copy(color = (note.color + 1) % Cards.size)) }
+                ToolIcon(4, tray == 3) { tray = if (tray == 3) 0 else 3 }
+            }
         }
     }
     AnimatedVisibility(helper, enter = fadeIn(tween(ms(620)), initialAlpha = .99f), exit = fadeOut(tween(ms(450)), targetAlpha = .99f)) {
