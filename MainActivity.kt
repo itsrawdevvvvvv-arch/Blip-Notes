@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalSharedTransitionApi::class, ExperimentalTextApi::class, ExperimentalFoundationApi::class)
+@file:OptIn(ExperimentalTextApi::class, ExperimentalFoundationApi::class)
 package com.rawdev.blip
 
 import android.content.SharedPreferences
@@ -64,7 +64,10 @@ class Store(private val prefs: SharedPreferences) {
             notes.add(Note(3, "Video script", "Hook, story, payoff, call to action.", 3, "Work"))
             tasks.add(Task(1, "Write the script"))
             tasks.add(Task(2, "Record voiceover"))
-        } else read(JSONObject(saved))
+        } else try { read(JSONObject(saved)) } catch (e: Throwable) {
+            notes.clear(); tasks.clear(); folders.clear()
+            folders.addAll(listOf("Ideas", "Work", "Personal"))
+        }
     }
 
     private fun read(o: JSONObject) {
@@ -109,7 +112,13 @@ class Store(private val prefs: SharedPreferences) {
             for (i in 0 until t.length()) t.getJSONObject(i).let { newTasks.add(Task(it.getLong("id"), it.optString("t"), it.optBoolean("d"))) }
             val newFolders = mutableListOf<String>()
             for (i in 0 until f.length()) newFolders.add(f.getString(i))
-            notes.clear(); notes.addAll(newNotes); tasks.clear(); tasks.addAll(newTasks)
+            val noteIds = mutableSetOf<Long>()
+            var nextNoteId = (newNotes.maxOfOrNull { it.id } ?: 0L) + 1
+            val safeNotes = newNotes.map { if (noteIds.add(it.id)) it else it.copy(id = nextNoteId++) }
+            val taskIds = mutableSetOf<Long>()
+            var nextTaskId = (newTasks.maxOfOrNull { it.id } ?: 0L) + 1
+            val safeTasks = newTasks.map { if (taskIds.add(it.id)) it else it.copy(id = nextTaskId++) }
+            notes.clear(); notes.addAll(safeNotes); tasks.clear(); tasks.addAll(safeTasks)
             folders.clear(); folders.addAll(newFolders); save()
             true
         } catch (e: Throwable) { false }
@@ -124,12 +133,12 @@ class Store(private val prefs: SharedPreferences) {
 /* card preview: markup marks are dropped, lines join into one */
 fun cleanPreview(body: String) = body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
     .joinToString(" ") { line ->
-        line.removePrefix("○ ").removePrefix("• ").removePrefix("- ")
+        line.removePrefix("○ ").removePrefix("☐ ").removePrefix("☑ ").removePrefix("• ").removePrefix("- ")
             .removePrefix("### ").removePrefix("## ").removePrefix("# ")
             .replace("**", "").replace("__", "").replace("==", "").replace("*", "")
     }
 
-fun wordCount(body: String) = body.replace(Regex("[○•#*=_]"), " ").split(Regex("\\s+")).count { it.isNotBlank() }
+fun wordCount(body: String) = body.replace(Regex("[○☐☑•#*=_]"), " ").split(Regex("\\s+")).count { it.isNotBlank() }
 
 /* marks every hit of the query inside a text */
 fun marked(text: String, query: String): AnnotatedString {
@@ -157,14 +166,18 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun App(store: Store) {
-    var open by remember { mutableStateOf<Long?>(null) }
-    SharedTransitionLayout(Modifier.fillMaxSize().background(Color.Black)) {
-        AnimatedContent(open, transitionSpec = {
-            if (targetState == null) fadeIn(tween(ms(200), delayMillis = ms(280))) togetherWith fadeOut(tween(ms(40)))
-            else fadeIn(tween(ms(240), delayMillis = ms(70))) togetherWith fadeOut(tween(ms(130)))
-        }, label = "note") { id ->
-            if (id == null) Home(store, this@SharedTransitionLayout, this) { open = it }
-            else Editor(store, id, this@SharedTransitionLayout, this) { open = null }
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    var last by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(open) { if (open != null) last = open }
+    val shown = open ?: last
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Home(store) { open = it }
+        AnimatedVisibility(open != null,
+            enter = fadeIn(tween(ms(200))) + slideInVertically(tween(ms(280), easing = Smooth)) { it / 18 } +
+                scaleIn(tween(ms(280), easing = Smooth), initialScale = .98f),
+            exit = fadeOut(tween(ms(180))) + slideOutVertically(tween(ms(220), easing = Smooth)) { it / 24 } +
+                scaleOut(tween(ms(220), easing = Smooth), targetScale = .985f)) {
+            shown?.let { id -> Editor(store, id) { open = null } }
         }
     }
 }
@@ -188,9 +201,9 @@ fun Pill(text: String, on: Boolean, onHold: () -> Unit = {}, onClick: () -> Unit
 }
 
 @Composable
-fun Field(value: String, hint: String, textStyle: TextStyle, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+fun Field(value: String, hint: String, textStyle: TextStyle, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, onChange: (String) -> Unit) {
     val centred = textStyle.textAlign == TextAlign.Center
-    BasicTextField(value, onChange, modifier, textStyle = textStyle, cursorBrush = SolidColor(textStyle.color),
+    BasicTextField(value, onChange, modifier, textStyle = textStyle, maxLines = maxLines, cursorBrush = SolidColor(textStyle.color),
         decorationBox = { inner ->
             Box(Modifier.fillMaxWidth(),
                 contentAlignment = if (centred) Alignment.Center else Alignment.CenterStart,
@@ -202,7 +215,7 @@ fun Field(value: String, hint: String, textStyle: TextStyle, modifier: Modifier 
 }
 
 @Composable
-fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilityScope, open: (Long) -> Unit) {
+fun Home(store: Store, open: (Long) -> Unit) {
     var tab by Nav::tab
     var folder by Nav::folder
     val drift = 0f
@@ -214,6 +227,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
     var sort by remember { mutableStateOf(0) }
     BackHandler(chat) { chat = false }
     BackHandler(sheet || naming != null) { sheet = false; naming = null }
+    BackHandler(tab != 0 && !chat && !sheet && naming == null) { tab = 0 }
     LaunchedEffect(deleted) { if (deleted != null) { delay(4500); deleted = null } }
 
     CompositionLocalProvider(LocalShatter provides { b: Burst -> burst = b }) {
@@ -258,7 +272,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
                     Column(verticalArrangement = Arrangement.spacedBy((-Cfg.overlap).dp)) {
                         list.forEachIndexed { i, n ->
                             key(n.id) {
-                                NoteCard(i + 1, n, shared, visible, tab == 0, "", { open(n.id) }) {
+                                NoteCard(i + 1, n, "", { open(n.id) }) {
                                     deleted = store.notes.indexOf(n) to n
                                     store.notes.remove(n); store.save()
                                 }
@@ -281,7 +295,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         found.forEachIndexed { i, n ->
                             key(n.id) {
-                                NoteCard(i + 1, n, shared, visible, tab == 2, query, { open(n.id) }) {
+                                NoteCard(i + 1, n, query, { open(n.id) }) {
                                     deleted = store.notes.indexOf(n) to n
                                     store.notes.remove(n); store.save()
                                 }
@@ -370,7 +384,7 @@ fun Home(store: Store, shared: SharedTransitionScope, visible: AnimatedVisibilit
     }
 
 @Composable
-fun NoteCard(number: Int, n: Note, shared: SharedTransitionScope, visible: AnimatedVisibilityScope, morph: Boolean, query: String, onOpen: () -> Unit, onDelete: () -> Unit) {
+fun NoteCard(number: Int, n: Note, query: String, onOpen: () -> Unit, onDelete: () -> Unit) {
     var area by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val shatter = LocalShatter.current
     val scope = rememberCoroutineScope()
@@ -384,8 +398,7 @@ fun NoteCard(number: Int, n: Note, shared: SharedTransitionScope, visible: Anima
         if (Cfg.numbers) Box(Modifier.padding(top = 18.dp, end = 10.dp).size(40.dp).clip(CircleShape).background(Color(0xFF222222)), Alignment.Center) {
             Text("$number", style = style(16))
         }
-        val bounds = if (morph) with(shared) { Modifier.sharedBounds(rememberSharedContentState("note${n.id}"), visible, boundsTransform = { _, _ -> boundsSpring() }, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds) } else Modifier
-        Box(Modifier.weight(1f).then(bounds).height(Cfg.height.dp)
+        Box(Modifier.weight(1f).height(Cfg.height.dp)
             .graphicsLayer {
                 val s = 1f + .025f * lift.value
                 scaleX = s; scaleY = s
@@ -406,7 +419,7 @@ fun NoteCard(number: Int, n: Note, shared: SharedTransitionScope, visible: Anima
                         scope.launch { burn.animateTo(0f, tween(200)) }
                     },
                     onLongPress = {},
-                    onTap = { tap() })
+                    onTap = { Nav.seen.add(n.id); tap() })
             }.padding(horizontal = 18.dp, vertical = 22.dp)) {
             if (Cfg.labels) Text(n.folder, style = style(12, Ink.copy(alpha = .55f)), modifier = Modifier.align(Alignment.TopEnd))
             Column(Modifier.padding(end = if (Cfg.labels) 70.dp else 0.dp)) {
@@ -464,7 +477,7 @@ fun Today(store: Store) {
 }
 
 @Composable
-fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: AnimatedVisibilityScope, close: () -> Unit) {
+fun Editor(store: Store, id: Long, close: () -> Unit) {
     var note by remember(id) { mutableStateOf(store.notes.firstOrNull { it.id == id } ?: Note(id, "", "", 4, "")) }
     fun change(n: Note) { note = n; store.update(n) }
     BackHandler { close() }
@@ -476,12 +489,11 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
         if (uri != null) writePng(context, uri, note)
     }
     val paper by animateColorAsState(lerp(Cards[note.color], Color(0xFFFDF8E6), if (note.color == 4) 0f else .55f), label = "paper")
-    val bounds = with(shared) { Modifier.sharedBounds(rememberSharedContentState("note$id"), visible, boundsTransform = { _, _ -> boundsSpring() }, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds) }
     var helper by remember { mutableStateOf(false) }
     var field by remember(id) { mutableStateOf(TextFieldValue(note.body)) }
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().then(bounds).background(paper).imePadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
-        Row(Modifier.rise(0, wait = 180).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}) {
+    Column(Modifier.fillMaxSize().background(paper).imePadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Pill("‹ Back", false) { close() }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Mic(dark = true) { said ->
@@ -501,7 +513,7 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
             }
         }
         Spacer(Modifier.height(10.dp))
-        Field(note.title, "Title", style(52, Ink), Modifier.rise(1, wait = 180).fillMaxWidth()) { change(note.copy(title = it)) }
+        Field(note.title, "Title", style(52, Ink), Modifier.fillMaxWidth(), maxLines = 2) { change(note.copy(title = it)) }
         Spacer(Modifier.height(8.dp))
         val board = remember(id) { Board(context, id) }
         var tray by remember { mutableStateOf(0) }
@@ -515,7 +527,7 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
             field = TextFieldValue(result, androidx.compose.ui.text.TextRange(if (line) a + mark.length else b + mark.length))
             change(note.copy(body = result))
         }
-        Box(Modifier.rise(2, wait = 180).weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             val pieceBottom by remember(board) { derivedStateOf { board.pieces.maxOfOrNull { it.y } ?: 0f } }
             val minHeight = with(LocalDensity.current) { (pieceBottom + 160f).toDp() }
             Box(Modifier.fillMaxWidth().heightIn(min = maxOf(300.dp, minHeight))) {
@@ -545,7 +557,7 @@ fun Editor(store: Store, id: Long, shared: SharedTransitionScope, visible: Anima
             Pill("Bold", false) { wrap("**") }
             Pill("Italic", false) { wrap("*") }
             Pill("Underline", false) { wrap("__") }
-            Pill("Heading", false) { wrap("**") }
+            Pill("Heading", false) { wrap("## ", true) }
             Pill("Mark", false) { wrap("==") }
             Pill("Checkbox", false) { wrap("☐ ", true) }
         } }

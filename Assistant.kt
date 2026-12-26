@@ -245,6 +245,7 @@ private fun act(context: Context, store: Store, a: JSONObject) {
 }
 
 val Chat = mutableStateListOf<Pair<Boolean, String>>()
+private var chatSeen = 0
 
 @Composable
 fun Assistant(store: Store, noteId: Long? = null, close: () -> Unit) {
@@ -367,8 +368,11 @@ Current app state: $state
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 14.dp), Arrangement.spacedBy(8.dp)) {
             Chat.forEachIndexed { i, (mine, text) ->
                 key(i) {
-                    val pop = remember { Animatable(0f) }
-                    LaunchedEffect(Unit) { pop.animateTo(1f, settle<Float>(stiffness = 320f, damping = .78f)) }
+                    val pop = remember { Animatable(if (i < chatSeen) 1f else 0f) }
+                    LaunchedEffect(Unit) {
+                        pop.animateTo(1f, settle<Float>(stiffness = 320f, damping = .78f))
+                        if (i + 1 > chatSeen) chatSeen = i + 1
+                    }
                     Box(Modifier.fillMaxWidth(), if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
                         Text(text, style = style(16, if (mine) Color.Black else Color.White),
                             modifier = Modifier.graphicsLayer {

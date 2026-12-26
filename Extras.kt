@@ -78,7 +78,10 @@ object Cfg {
         numbers = p.getBoolean("numbers", true)
         labels = p.getBoolean("labels", true)
         font = p.getInt("font", 0)
-        p.getString("cards", null)?.split(",")?.map { Color(it.toInt()) }?.let { Cards.clear(); Cards.addAll(it) }
+        try {
+            p.getString("cards", null)?.split(",")?.map { Color(it.toInt()) }
+                ?.takeIf { it.size == 5 }?.let { Cards.clear(); Cards.addAll(it) }
+        } catch (e: Throwable) { }
     }
 
     fun save() = prefs.edit().putString("name", name).putString("bio", bio).putFloat("radius", radius)
@@ -313,8 +316,14 @@ fun writePng(context: Context, uri: Uri, note: Note) {
         paint.typeface = context.resources.getFont(R.font.outfit); paint.fontVariationSettings = "'wght' 400"
         StaticLayout.Builder.obtain(text, 0, text.length, paint, 960).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(8f, 1f).build()
     }
-    val title = block(note.title.ifEmpty { "Untitled" }, 84f)
-    val body = block(note.body, 44f)
+    var title = block(note.title.ifEmpty { "Untitled" }, 84f)
+    var body = block(note.body, 44f)
+    val wanted = title.height + body.height + 200
+    if (wanted > 8000) {
+        val k = 7800f / wanted
+        title = block(note.title.ifEmpty { "Untitled" }, 84f * k)
+        body = block(note.body, 44f * k)
+    }
     val height = minOf(8000, maxOf(1080, title.height + body.height + 200))
     val bitmap = android.graphics.Bitmap.createBitmap(1080, height, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bitmap)

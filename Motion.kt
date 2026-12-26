@@ -36,10 +36,6 @@ fun <T> settle(stiffness: Float = 420f, damping: Float = .78f): SpringSpec<T> =
 fun <T> glide(stiffness: Float = 280f, damping: Float = .84f): SpringSpec<T> =
     spring(dampingRatio = damping, stiffness = stiffness * Cfg.speed * Cfg.speed)
 
-/* the note card and the editor are one container that changes its shape */
-fun boundsSpring(): SpringSpec<androidx.compose.ui.geometry.Rect> =
-    spring(.82f, 420f * Cfg.speed * Cfg.speed)
-
 /* where the person is, kept while the editor is open */
 object Nav {
     var tab by mutableStateOf(0)

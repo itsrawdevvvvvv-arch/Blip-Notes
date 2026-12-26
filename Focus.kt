@@ -45,10 +45,10 @@ object Watch {
 data class Goal(val id: Int, val title: String, val at: Long, val daily: Boolean)
 
 object Goals {
-    fun load(c: Context): List<Goal> {
+    fun load(c: Context): List<Goal> = try {
         val a = JSONArray(c.getSharedPreferences("goals", 0).getString("list", "[]"))
-        return (0 until a.length()).map { a.getJSONObject(it).let { o -> Goal(o.getInt("id"), o.getString("t"), o.getLong("at"), o.getBoolean("d")) } }
-    }
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> Goal(o.getInt("id"), o.getString("t"), o.getLong("at"), o.getBoolean("d")) } }
+    } catch (e: Throwable) { emptyList() }
 
     fun save(c: Context, list: List<Goal>) {
         val a = JSONArray()
@@ -72,7 +72,16 @@ object Goals {
 class Alarm : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         if (i.action == Intent.ACTION_BOOT_COMPLETED) {
-            Goals.load(c).filter { it.at > System.currentTimeMillis() }.forEach { Goals.schedule(c, it.id, it.title, it.at) }
+            val now = System.currentTimeMillis()
+            val kept = Goals.load(c).map { g ->
+                if (!g.daily || g.at > now) g else {
+                    val t = Calendar.getInstance().apply { timeInMillis = g.at }
+                    while (t.timeInMillis <= now) t.add(Calendar.DATE, 1)
+                    g.copy(at = t.timeInMillis)
+                }
+            }
+            Goals.save(c, kept)
+            kept.filter { it.at > now }.forEach { Goals.schedule(c, it.id, it.title, it.at) }
             return
         }
         val id = i.getIntExtra("id", 0)
@@ -83,7 +92,10 @@ class Alarm : BroadcastReceiver() {
             .setContentTitle(i.getStringExtra("title")).setContentText("Blip reminder").setContentIntent(open).setAutoCancel(true).build())
         val list = Goals.load(c)
         val goal = list.firstOrNull { it.id == id && it.daily } ?: return
-        val next = goal.copy(at = Calendar.getInstance().apply { timeInMillis = goal.at; add(Calendar.DATE, 1) }.timeInMillis)
+        val next = goal.copy(at = Calendar.getInstance().apply {
+            timeInMillis = goal.at
+            do { add(Calendar.DATE, 1) } while (timeInMillis <= System.currentTimeMillis())
+        }.timeInMillis)
         Goals.save(c, list.map { if (it.id == id) next else it })
         Goals.schedule(c, id, next.title, next.at)
     }
@@ -123,6 +135,7 @@ private fun Ring(progress: Float, label: String) {
 @Composable
 private fun Timer() {
     val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Watch.counting) {
         while (Watch.counting) {
             Watch.left = maxOf(0L, Watch.endsAt - SystemClock.elapsedRealtime())
@@ -156,6 +169,7 @@ private fun Timer() {
         Pill(if (Watch.counting) "Pause" else "Start", true) {
             if (Watch.counting) { Watch.counting = false; Goals.cancel(context, 1) }
             else if (Watch.total > 0) {
+                if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 if (Watch.left == 0L) Watch.left = Watch.total
                 Watch.endsAt = SystemClock.elapsedRealtime() + Watch.left
                 Watch.counting = true

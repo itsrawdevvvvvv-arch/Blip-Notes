@@ -36,11 +36,13 @@ class Board(context: Context, private val note: Long) {
     var selected by mutableStateOf<Long?>(null)
 
     init {
-        val a = JSONArray(prefs.getString("$note", "[]"))
-        for (i in 0 until a.length()) a.getJSONObject(i).let {
-            pieces.add(Piece(it.getLong("id"), it.getInt("type"), it.getString("v"), it.getDouble("x").toFloat(), it.getDouble("y").toFloat(),
-                it.getDouble("s").toFloat(), it.getDouble("r").toFloat(), it.getBoolean("l")))
-        }
+        try {
+            val a = JSONArray(prefs.getString("$note", "[]"))
+            for (i in 0 until a.length()) a.getJSONObject(i).let {
+                pieces.add(Piece(it.getLong("id"), it.getInt("type"), it.getString("v"), it.getDouble("x").toFloat(), it.getDouble("y").toFloat(),
+                    it.getDouble("s").toFloat(), it.getDouble("r").toFloat(), it.getBoolean("l")))
+            }
+        } catch (e: Throwable) { pieces.clear() }
     }
 
     fun save() {
@@ -68,11 +70,13 @@ fun BoardLayer(board: Board) {
     }
 }
 
+private val seenPieces = mutableSetOf<Long>()
+
 @Composable
 private fun PieceView(board: Board, piece: Piece) {
     val current by rememberUpdatedState(piece)
-    val pop = remember { Animatable(.2f) }
-    LaunchedEffect(Unit) { pop.animateTo(1f, settle<Float>(stiffness = 320f, damping = .7f)) }
+    val pop = remember { Animatable(if (piece.id in seenPieces) 1f else .2f) }
+    LaunchedEffect(Unit) { pop.animateTo(1f, settle<Float>(stiffness = 320f, damping = .7f)); seenPieces.add(piece.id) }
     Box(Modifier.offset { IntOffset(piece.x.roundToInt(), piece.y.roundToInt()) }
         .graphicsLayer(scaleX = piece.scale * pop.value, scaleY = piece.scale * pop.value, rotationZ = piece.turn)
         .then(if (board.selected == piece.id) Modifier.border(1.5.dp, if (piece.locked) Color.Red else Ink, RoundedCornerShape(12.dp)) else Modifier)
