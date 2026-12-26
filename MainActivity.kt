@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
@@ -159,7 +160,7 @@ fun App(store: Store) {
     var open by remember { mutableStateOf<Long?>(null) }
     SharedTransitionLayout(Modifier.fillMaxSize().background(Color.Black)) {
         AnimatedContent(open, transitionSpec = {
-            if (targetState == null) fadeIn(tween(ms(200), delayMillis = ms(260))) togetherWith fadeOut(tween(ms(110)))
+            if (targetState == null) fadeIn(tween(ms(200), delayMillis = ms(280))) togetherWith fadeOut(tween(ms(40)))
             else fadeIn(tween(ms(240), delayMillis = ms(70))) togetherWith fadeOut(tween(ms(130)))
         }, label = "note") { id ->
             if (id == null) Home(store, this@SharedTransitionLayout, this) { open = it }
@@ -188,8 +189,15 @@ fun Pill(text: String, on: Boolean, onHold: () -> Unit = {}, onClick: () -> Unit
 
 @Composable
 fun Field(value: String, hint: String, textStyle: TextStyle, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    val centred = textStyle.textAlign == TextAlign.Center
     BasicTextField(value, onChange, modifier, textStyle = textStyle, cursorBrush = SolidColor(textStyle.color),
-        decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, style = textStyle, modifier = Modifier.alpha(.35f)); inner() } })
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxWidth().propagateMinConstraints(true),
+                contentAlignment = if (centred) Alignment.Center else Alignment.CenterStart) {
+                if (value.isEmpty()) Text(hint, style = textStyle, modifier = Modifier.alpha(.35f))
+                inner()
+            }
+        })
 }
 
 @Composable
