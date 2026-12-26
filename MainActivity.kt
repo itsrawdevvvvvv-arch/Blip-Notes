@@ -312,7 +312,6 @@ fun Home(store: Store, open: (Long) -> Unit) {
                     Text(SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(Date()), style = style(15, Color.Gray), modifier = Modifier.cascade(0))
                     Row(Modifier.cascade(0), verticalAlignment = Alignment.CenterVertically) {
                         Text("My\nNotes", style = style(Cfg.titleSize.toInt(), weight = Cfg.titleWeight.toInt()), modifier = Modifier.weight(1f))
-                        LogoImage(64)
                     }
                     Row(Modifier.cascade(1).padding(vertical = 22.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                         (listOf("All") + store.folders).forEach { f ->
