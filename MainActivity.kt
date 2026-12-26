@@ -217,17 +217,17 @@ fun App(store: Store, incoming: Long? = null) {
             val noteColor = Cards[store.notes.firstOrNull { it.id == id }?.color ?: 4]
             val paper = lerp(noteColor, Color(0xFFFDF8E6), .55f)
             Box(Modifier.fillMaxSize()
-                .clip(GenericShape { size, _ ->
-                    val b = bounds ?: androidx.compose.ui.geometry.Rect(
-                        size.width * .2f, size.height * .35f, size.width * .8f, size.height * .55f)
-                    val left = b.left * (1f - p)
-                    val top = b.top * (1f - p)
-                    val right = b.right + (size.width - b.right) * p
-                    val bottom = b.bottom + (size.height - b.bottom) * p
-                    addRoundRect(androidx.compose.ui.geometry.RoundRect(
-                        left, top, right, bottom,
-                        androidx.compose.ui.geometry.CornerRadius(Cfg.radius * 2.5f * (1f - p))))
-                })
+                .graphicsLayer {
+                    val b = bounds
+                    if (b != null) {
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                            (b.left + b.width / 2) / size.width, (b.top + b.height / 2) / size.height)
+                    }
+                    scaleX = .35f + .65f * p
+                    scaleY = .18f + .82f * p
+                    alpha = (.25f + .75f * p).coerceIn(0f, 1f)
+                }
+                .clip(RoundedCornerShape((Cfg.radius * (1f - p)).dp))
                 .background(lerp(noteColor, paper, p))) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     /* HTML editor children: opacity 0 scale(.92) -> 1, delayed */
@@ -312,6 +312,7 @@ fun Home(store: Store, open: (Long) -> Unit) {
                     Text(SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(Date()), style = style(15, Color.Gray), modifier = Modifier.cascade(0))
                     Row(Modifier.cascade(0), verticalAlignment = Alignment.CenterVertically) {
                         Text("My\nNotes", style = style(Cfg.titleSize.toInt(), weight = Cfg.titleWeight.toInt()), modifier = Modifier.weight(1f))
+                        LogoImage(64)
                     }
                     Row(Modifier.cascade(1).padding(vertical = 22.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                         (listOf("All") + store.folders).forEach { f ->
@@ -428,7 +429,7 @@ fun Home(store: Store, open: (Long) -> Unit) {
 
         burst?.let { Shatter(it) { burst = null } }
         AnimatedVisibility(chat, enter = fadeIn(tween(ms(600)), initialAlpha = .99f), exit = fadeOut(tween(ms(450)), targetAlpha = .99f)) {
-            Box(circleReveal(.92f, .05f)) { Assistant(store) { chat = false } }
+            Box(reveal(.92f, .05f)) { Assistant(store) { chat = false } }
         }
 
         naming?.let { name ->

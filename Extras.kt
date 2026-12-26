@@ -187,6 +187,8 @@ fun Profile(store: Store) {
         }
     }
     Row(Modifier.cascade(0), verticalAlignment = Alignment.CenterVertically) {
+        LogoImage(54)
+        Spacer(Modifier.width(14.dp))
         Text("Profile", style = style(Cfg.titleSize.toInt(), weight = Cfg.titleWeight.toInt()))
     }
     Column(Modifier.cascade(1).padding(vertical = 22.dp).fillMaxWidth().clip(RoundedCornerShape(Cfg.radius.dp))
