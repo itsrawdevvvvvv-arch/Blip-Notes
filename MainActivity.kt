@@ -39,7 +39,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class Note(val id: Long, val title: String, val body: String, val color: Int, val folder: String, val pinned: Boolean = false)
+data class Note(val id: Long, val title: String, val body: String, val color: Int, val folder: String, val pinned: Boolean = false, val cover: String = "")
 data class Task(val id: Long, val text: String, val done: Boolean = false)
 
 val Cards = mutableStateListOf(Color(0xFFF08056), Color(0xFFF8D548), Color(0xFFA9D86E), Color(0xFF94B9EE), Color(0xFFF6ECC9))
@@ -75,7 +75,7 @@ class Store(private val prefs: SharedPreferences) {
         for (i in 0 until f.length()) folders.add(f.getString(i))
         val n = o.optJSONArray("notes") ?: JSONArray()
         for (i in 0 until n.length()) n.getJSONObject(i).let {
-            notes.add(Note(it.getLong("id"), it.optString("t"), it.optString("b"), it.optInt("c").mod(5), it.optString("k"), it.optBoolean("p")))
+            notes.add(Note(it.getLong("id"), it.optString("t"), it.optString("b"), it.optInt("c").mod(5), it.optString("k"), it.optBoolean("p"), it.optString("v")))
         }
         val t = o.optJSONArray("tasks") ?: JSONArray()
         for (i in 0 until t.length()) t.getJSONObject(i).let {
@@ -85,7 +85,7 @@ class Store(private val prefs: SharedPreferences) {
 
     fun data(): JSONObject {
         val n = JSONArray()
-        notes.forEach { n.put(JSONObject().put("id", it.id).put("t", it.title).put("b", it.body).put("c", it.color).put("k", it.folder).put("p", it.pinned)) }
+        notes.forEach { n.put(JSONObject().put("id", it.id).put("t", it.title).put("b", it.body).put("c", it.color).put("k", it.folder).put("p", it.pinned).put("v", it.cover)) }
         val t = JSONArray()
         tasks.forEach { t.put(JSONObject().put("id", it.id).put("t", it.text).put("d", it.done)) }
         return JSONObject().put("notes", n).put("tasks", t).put("folders", JSONArray(folders.toList()))
@@ -106,7 +106,7 @@ class Store(private val prefs: SharedPreferences) {
             val f = d.optJSONArray("folders") ?: JSONArray()
             val newNotes = mutableListOf<Note>()
             for (i in 0 until n.length()) n.getJSONObject(i).let {
-                newNotes.add(Note(it.getLong("id"), it.optString("t"), it.optString("b"), it.optInt("c").mod(5), it.optString("k"), it.optBoolean("p")))
+                newNotes.add(Note(it.getLong("id"), it.optString("t"), it.optString("b"), it.optInt("c").mod(5), it.optString("k"), it.optBoolean("p"), it.optString("v")))
             }
             val newTasks = mutableListOf<Task>()
             for (i in 0 until t.length()) t.getJSONObject(i).let { newTasks.add(Task(it.getLong("id"), it.optString("t"), it.optBoolean("d"))) }
@@ -155,28 +155,56 @@ fun marked(text: String, query: String): AnnotatedString {
 }
 
 class MainActivity : ComponentActivity() {
+    private lateinit var store: Store
+    private var incoming by mutableStateOf<Long?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val store = Store(getSharedPreferences("blip", MODE_PRIVATE))
+        store = Store(getSharedPreferences("blip", MODE_PRIVATE))
         Cfg.load(getSharedPreferences("cfg", MODE_PRIVATE))
         java.io.File(filesDir, "font").let { if (it.exists()) Cfg.loadFont(it) }
-        setContent { App(store) }
+        handleShare(intent)
+        AutoBackup.maybeRun(this, store)
+        setContent { App(store, incoming) }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShare(intent)
+    }
+
+    /* Share-to-Blip: text shared from any app becomes a note */
+    private fun handleShare(intent: android.content.Intent?) {
+        if (intent?.action != android.content.Intent.ACTION_SEND) return
+        if (intent.type?.startsWith("text/") != true) return
+        val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT)?.trim().orEmpty()
+        if (text.isEmpty()) return
+        val subject = intent.getStringExtra(android.content.Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+        val note = Note(System.currentTimeMillis(), subject.ifEmpty { localTitle(text) }, text, 0, "")
+        store.notes.add(0, note)
+        store.save()
+        incoming = note.id
     }
 }
 
 @Composable
-fun App(store: Store) {
+fun App(store: Store, incoming: Long? = null) {
     var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     var last by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     LaunchedEffect(open) { if (open != null) last = open }
+    LaunchedEffect(incoming) { if (incoming != null) open = incoming }
     val shown = open ?: last
+    val homeScale by animateFloatAsState(if (open != null) .94f else 1f, tween(ms(450), easing = Smooth), label = "homeScale")
+    val homeDim by animateFloatAsState(if (open != null) .45f else 0f, tween(ms(450), easing = Smooth), label = "homeDim")
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Home(store) { open = it }
+        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = homeScale; scaleY = homeScale }) {
+            Home(store) { open = it }
+        }
+        if (homeDim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = homeDim)))
         AnimatedVisibility(open != null,
-            enter = fadeIn(tween(ms(200))) + slideInVertically(tween(ms(280), easing = Smooth)) { it / 18 } +
-                scaleIn(tween(ms(280), easing = Smooth), initialScale = .98f),
-            exit = fadeOut(tween(ms(180))) + slideOutVertically(tween(ms(220), easing = Smooth)) { it / 24 } +
-                scaleOut(tween(ms(220), easing = Smooth), targetScale = .985f)) {
+            enter = slideInVertically(tween(ms(480), easing = Smooth)) { -it } + fadeIn(tween(ms(160))),
+            exit = slideOutVertically(tween(ms(400), easing = Smooth)) { -it } + fadeOut(tween(ms(200), delayMillis = ms(160)))) {
             shown?.let { id -> Editor(store, id) { open = null } }
         }
     }
@@ -225,6 +253,7 @@ fun Home(store: Store, open: (Long) -> Unit) {
     var burst by remember { mutableStateOf<Burst?>(null) }
     var chat by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(0) }
+    var tag by remember { mutableStateOf<String?>(null) }
     BackHandler(chat) { chat = false }
     BackHandler(sheet || naming != null) { sheet = false; naming = null }
     BackHandler(tab != 0 && !chat && !sheet && naming == null) { tab = 0 }
@@ -259,10 +288,13 @@ fun Home(store: Store, open: (Long) -> Unit) {
                                 }
                             }) { Nav.seen.clear(); folder = f }
                         }
+                        store.notes.flatMap { tagsOf(it) }.distinct().take(12).forEach { t ->
+                            Pill("#$t", tag == t) { tag = if (tag == t) null else t }
+                        }
                         Pill("+ Folder", false) { naming = "" }
                         Pill(when (sort) { 1 -> "Oldest first"; 2 -> "A to Z"; else -> "Newest first" }, false) { sort = (sort + 1) % 3 }
                     }
-                    val inFolder = store.notes.filter { folder == "All" || it.folder == folder }
+                    val inFolder = store.notes.filter { (folder == "All" || it.folder == folder) && (tag == null || tag in tagsOf(it)) }
                     val list = when (sort) {
                         1 -> inFolder.reversed()
                         2 -> inFolder.sortedBy { it.title.lowercase() }
@@ -422,10 +454,43 @@ fun NoteCard(number: Int, n: Note, query: String, onOpen: () -> Unit, onDelete: 
                     onTap = { Nav.seen.add(n.id); tap() })
             }.padding(horizontal = 18.dp, vertical = 22.dp)) {
             if (Cfg.labels) Text(n.folder, style = style(12, Ink.copy(alpha = .55f)), modifier = Modifier.align(Alignment.TopEnd))
-            Column(Modifier.padding(end = if (Cfg.labels) 70.dp else 0.dp)) {
-                Text(marked(n.title.ifEmpty { "Untitled" }, query), style = style(23, Ink, 500), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(6.dp))
-                Text(marked(cleanPreview(n.body), query), style = style(14, Ink.copy(alpha = .7f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val coverImage = remember(n.cover) {
+                val file = java.io.File(n.cover)
+                if (n.cover.isEmpty() || !file.exists()) null else try {
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+                    var sample = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 480) sample *= 2
+                    android.graphics.BitmapFactory.decodeFile(file.path,
+                        android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+                } catch (e: Throwable) { null }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f).padding(end = if (Cfg.labels && coverImage == null) 70.dp else 0.dp)) {
+                    Text(marked(n.title.ifEmpty { "Untitled" }, query), style = style(23, Ink, 500), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                    Text(marked(cleanPreview(n.body), query), style = style(14, Ink.copy(alpha = .7f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val (doneCount, totalCount) = checklistProgress(n.body)
+                    if (totalCount > 0) {
+                        Spacer(Modifier.height(7.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(Ink.copy(alpha = .18f))) {
+                                Box(Modifier.fillMaxWidth(doneCount.toFloat() / totalCount).fillMaxHeight().clip(CircleShape).background(Ink))
+                            }
+                            Text("  $doneCount/$totalCount done", style = style(11, Ink.copy(alpha = .75f), 600))
+                        }
+                    }
+                    val noteTags = tagsOf(n)
+                    if (noteTags.isNotEmpty()) {
+                        Spacer(Modifier.height(5.dp))
+                        Text(noteTags.take(3).joinToString("  ") { "#$it" }, style = style(11, Ink.copy(alpha = .6f), 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (coverImage != null) {
+                    Spacer(Modifier.width(12.dp))
+                    Image(coverImage, "Note cover", Modifier.size(width = 92.dp, height = 76.dp)
+                        .clip(RoundedCornerShape(18.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                }
             }
         }
     }
@@ -480,7 +545,6 @@ fun Today(store: Store) {
 fun Editor(store: Store, id: Long, close: () -> Unit) {
     var note by remember(id) { mutableStateOf(store.notes.firstOrNull { it.id == id } ?: Note(id, "", "", 4, "")) }
     fun change(n: Note) { note = n; store.update(n) }
-    BackHandler { close() }
     val context = androidx.compose.ui.platform.LocalContext.current
     val saveText = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) writeText(context, uri, note)
@@ -491,10 +555,44 @@ fun Editor(store: Store, id: Long, close: () -> Unit) {
     val paper by animateColorAsState(lerp(Cards[note.color], Color(0xFFFDF8E6), if (note.color == 4) 0f else .55f), label = "paper")
     var helper by remember { mutableStateOf(false) }
     var field by remember(id) { mutableStateOf(TextFieldValue(note.body)) }
+    val board = remember(id) { Board(context, id) }
+    var tray by remember { mutableStateOf(0) }
+    var drawing by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun toast(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+    fun finish() {
+        if (note.title.isBlank() && note.body.isNotBlank()) change(note.copy(title = localTitle(note.body)))
+        close()
+    }
+    val coverPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) try {
+            val file = java.io.File(context.filesDir, "cover_${id}_${System.currentTimeMillis()}")
+            context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } }
+            change(note.copy(cover = file.path))
+            toast("Cover set")
+        } catch (e: Throwable) { toast("Could not set cover") }
+    }
+    val ocrPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && !working) {
+            working = true
+            scope.launch {
+                try {
+                    val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ocrImage(context, uri) }
+                    val result = if (note.body.isBlank()) text else note.body.trimEnd() + "\n\n" + text
+                    field = TextFieldValue(result, androidx.compose.ui.text.TextRange(result.length))
+                    change(note.copy(body = result))
+                    toast("Text added from photo")
+                } catch (e: Throwable) { toast(e.message ?: "OCR failed") }
+                working = false
+            }
+        }
+    }
+    BackHandler { finish() }
     Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}) {
     Column(Modifier.fillMaxSize().background(paper).imePadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Pill("‹ Back", false) { close() }
+            Pill("‹ Back", false) { finish() }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Mic(dark = true) { said ->
                     val piece = said.trim()
@@ -515,8 +613,6 @@ fun Editor(store: Store, id: Long, close: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Field(note.title, "Title", style(52, Ink), Modifier.fillMaxWidth(), maxLines = 2) { change(note.copy(title = it)) }
         Spacer(Modifier.height(8.dp))
-        val board = remember(id) { Board(context, id) }
-        var tray by remember { mutableStateOf(0) }
         fun wrap(mark: String, line: Boolean = false) {
             val text = note.body
             val a = minOf(field.selection.min, text.length)
@@ -560,8 +656,44 @@ fun Editor(store: Store, id: Long, close: () -> Unit) {
             Pill("Heading", false) { wrap("## ", true) }
             Pill("Mark", false) { wrap("==") }
             Pill("Checkbox", false) { wrap("☐ ", true) }
+            Pill("Done line", false) {
+                val text = note.body
+                val a = minOf(field.selection.min, text.length)
+                val start = text.lastIndexOf('\n', a - 1) + 1
+                val line = text.substring(start)
+                val toggled = when {
+                    line.startsWith("☐ ") -> "☑ " + line.drop(2)
+                    line.startsWith("☑ ") -> "☐ " + line.drop(2)
+                    line.startsWith("○ ") -> "☑ " + line.drop(2)
+                    else -> "☑ " + line
+                }
+                val result = text.substring(0, start) + toggled
+                field = TextFieldValue(result, androidx.compose.ui.text.TextRange(a))
+                change(note.copy(body = result))
+            }
         } }
         AnimatedVisibility(tray == 3, enter = trayIn, exit = trayOut) { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
+            Pill("Cover", false) { coverPicker.launch("image/*") }
+            if (note.cover.isNotEmpty()) Pill("Remove cover", false) { change(note.copy(cover = "")) }
+            Pill(if (working) "Working…" else "OCR photo", false) { if (!working) ocrPicker.launch("image/*") }
+            Pill("Draw", false) { drawing = true }
+            Pill(if (working) "Working…" else "AI title + tags", false) {
+                if (!working && note.body.isNotBlank()) {
+                    working = true
+                    scope.launch {
+                        try {
+                            val (title, tags) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { aiTitleAndTags(context, note.body) }
+                            val tagLine = tags.joinToString(" ") { "#$it" }
+                            val body = if (tagLine.isEmpty() || tagsOf(note).isNotEmpty()) note.body
+                                else note.body.trimEnd() + "\n\n" + tagLine
+                            field = TextFieldValue(body, androidx.compose.ui.text.TextRange(body.length))
+                            change(note.copy(title = title, body = body))
+                            toast("Title set: $title")
+                        } catch (e: Throwable) { toast(e.message ?: "AI title failed") }
+                        working = false
+                    }
+                }
+            }
             Pill("Save TXT", false) { saveText.launch("${note.title.ifEmpty { "note" }}.txt") }
             Pill("Save PNG", false) { saveImage.launch("${note.title.ifEmpty { "note" }}.png") }
             Pill("Share", false) { shareNote(context, note) }
@@ -577,6 +709,13 @@ fun Editor(store: Store, id: Long, close: () -> Unit) {
             }
         }
     }
+    if (drawing) DrawingSheet(
+        onDone = { path, asCover ->
+            if (asCover) change(note.copy(cover = path)) else board.add(2, path)
+            drawing = false
+            toast(if (asCover) "Drawing set as cover" else "Drawing added to note")
+        },
+        onCancel = { drawing = false })
     AnimatedVisibility(helper, enter = fadeIn(tween(ms(620)), initialAlpha = .99f), exit = fadeOut(tween(ms(450)), targetAlpha = .99f)) {
         Box(reveal(.7f, .05f)) {
             Assistant(store, id) { helper = false; store.notes.firstOrNull { it.id == id }?.let { note = it } }

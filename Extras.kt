@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.launch
 
 object Cfg {
     private lateinit var prefs: SharedPreferences
@@ -271,6 +272,61 @@ private fun BackupGroup(store: Store) {
         Pill("Export backup", false) { status = "Choose where to save"; export.launch("blip-backup.json") }
         Pill("Restore", false) { restore.launch(arrayOf("*/*")) }
     }
+    Spacer(Modifier.height(18.dp))
+    Text("Auto encrypted backup", style = style(17, weight = 600))
+    Text("Set a password and choose a folder — Google Drive folder bhi chalega. Phir app khulte hi roz encrypted backup khud save hoga. Password bhool gaye toh backup nahi khulega, sambhal ke rakhna.",
+        style = style(14, Color.Gray), modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+    var password by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) try {
+            AutoBackup.chooseFolder(context, uri)
+            status = "Backup folder set. Ab Backup now dabao."
+        } catch (e: Throwable) { status = "Folder set nahi hua: ${e.message}" }
+    }
+    val encryptedRestore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            if (password.isBlank()) status = "Pehle upar wahi password likho jo backup banate time rakha tha"
+            else scope.launch {
+                status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+                        val plain = AutoBackup.decrypt(text, password)
+                        when {
+                            plain == null -> "Password galat hai ya file encrypted backup nahi hai"
+                            store.restore(plain) -> "Encrypted backup restore ho gaya: ${store.notes.size} notes"
+                            else -> "Backup khula lekin notes restore nahi hue"
+                        }
+                    } catch (e: Throwable) { "Restore failed: ${e.message}" }
+                }
+            }
+        }
+    }
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF262626)).padding(16.dp)) {
+        Field(password, if (AutoBackup.hasPassword(context)) "Backup password (set hai, badalne ke liye naya likho)" else "Backup password rakho",
+            style(14), Modifier.fillMaxWidth()) { password = it }
+    }
+    Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill("Set password", false) {
+            if (password.length < 4) status = "Password kam se kam 4 characters ka rakho"
+            else try { AutoBackup.setPassword(context, password); status = "Password set ho gaya" }
+            catch (e: Throwable) { status = "Password set nahi hua: ${e.message}" }
+        }
+        Pill(if (AutoBackup.folderChosen(context)) "Change folder" else "Choose Drive folder", false) { folderPicker.launch(null) }
+        Pill("Backup now", true) {
+            status = "Backup ban raha hai…"
+            scope.launch {
+                status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    AutoBackup.runNow(context, store, force = true)
+                }
+            }
+        }
+        Pill("Restore encrypted", false) { encryptedRestore.launch(arrayOf("*/*")) }
+    }
+    val last = AutoBackup.lastAt(context)
+    Text(if (last == 0L) "Auto backup: abhi tak koi backup nahi" else
+        "Last auto backup: " + java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.ENGLISH).format(java.util.Date(last)),
+        style = style(13, Color.Gray), modifier = Modifier.padding(top = 10.dp))
     if (status.isNotEmpty()) Text(status, style = style(14, Color.Gray), modifier = Modifier.padding(top = 12.dp))
 }
 
