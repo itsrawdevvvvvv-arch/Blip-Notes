@@ -26,8 +26,10 @@ jobs:
           fi
       - name: Create the Android project
         run: |
-          mkdir -p android/app/src/main/{java/com/rawdev/blip,res/font}
+          mkdir -p android/app/src/main/{java/com/rawdev/blip,res/font,res/mipmap-xxxhdpi}
           cp *.kt android/app/src/main/java/com/rawdev/blip/
+          base64 -d icon.b64 > android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          cp android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
           cd android
           curl -fsSL -o app/src/main/res/font/outfit.ttf 'https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf'
           mkdir -p app/src/main/cpp
@@ -121,11 +123,16 @@ jobs:
             <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
             <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
             <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
-            <application android:label="Blip Native" android:theme="@android:style/Theme.Material.NoActionBar">
-              <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <application android:label="Blip Notes" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
                   <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+                <intent-filter>
+                  <action android:name="android.intent.action.SEND"/>
+                  <category android:name="android.intent.category.DEFAULT"/>
+                  <data android:mimeType="text/plain"/>
                 </intent-filter>
               </activity>
               <receiver android:name=".Alarm" android:exported="false">
