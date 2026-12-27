@@ -21,8 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -223,14 +223,17 @@ fun App(store: Store, incoming: Long? = null) {
                 val c = Nav.cardBounds[id] ?: Rect(w * .1f, h * .4f, w * .9f, h * .6f)
                 return Rect(c.left * (1 - p), c.top * (1 - p), c.right + (w - c.right) * p, c.bottom + (h - c.bottom) * p)
             }
-            Box(Modifier.fillMaxSize().graphicsLayer {
+            Box(Modifier.fillMaxSize().drawWithContent {
                 val r = rect(size.width, size.height)
                 val corner = Cfg.radius.dp.toPx() * (1f - morph.value)
-                shape = androidx.compose.foundation.shape.GenericShape { _, _ ->
+                val path = Path().apply {
                     addRoundRect(androidx.compose.ui.geometry.RoundRect(r.left, r.top, r.right, r.bottom, androidx.compose.ui.geometry.CornerRadius(corner)))
                 }
-                clip = true
-            }.drawBehind { drawRect(lerp(noteColor, paper, morph.value)) }) {
+                clipPath(path) {
+                    drawRect(lerp(noteColor, paper, morph.value))
+                    this@drawWithContent.drawContent()
+                }
+            }) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     translationY = rect(size.width, size.height).top
                     alpha = ((morph.value - .15f) / .6f).coerceIn(0f, 1f)
