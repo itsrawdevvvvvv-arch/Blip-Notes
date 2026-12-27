@@ -64,6 +64,8 @@ object Cfg {
         prefs = p
         name = p.getString("name", name)!!
         bio = p.getString("bio", bio)!!
+        if (!p.getBoolean("ios1", false)) p.edit().putFloat("radius", 20f).putFloat("overlap", 0f).putFloat("height", 130f)
+            .putFloat("titleSize", 40f).putFloat("titleWeight", 700f).putBoolean("ios1", true).apply()
         radius = p.getFloat("radius", radius)
         overlap = p.getFloat("overlap", overlap)
         height = p.getFloat("height", height)

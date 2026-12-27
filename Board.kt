@@ -59,7 +59,7 @@ class Board(context: Context, private val note: Long) {
 
     fun change(p: Piece) {
         val i = pieces.indexOfFirst { it.id == p.id }
-        if (i >= 0) { pieces[i] = p; save() }
+        if (i >= 0) { pieces[i] = p.copy(x = p.x.coerceAtLeast(0f), y = p.y.coerceAtLeast(0f)); save() }
     }
 }
 

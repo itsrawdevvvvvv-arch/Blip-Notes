@@ -32,6 +32,7 @@ val HtmlBounce = CubicBezierEasing(.3f, 2f, .4f, 1f)
 val HtmlPill = CubicBezierEasing(.35f, 1.5f, .4f, 1f)
 val HtmlBar = CubicBezierEasing(.3f, 1.4f, .4f, 1f)
 /* reel tip: Reduce Motion gets a plain fade; reel tip: easing per part, not one curve */
+val Ios = CubicBezierEasing(.32f, .72f, 0f, 1f)
 val EaseOut = CubicBezierEasing(0f, 0f, .2f, 1f)
 val EaseIn = CubicBezierEasing(.4f, 0f, 1f, 1f)
 val EaseInOut = CubicBezierEasing(.4f, 0f, .2f, 1f)
@@ -49,6 +50,8 @@ fun <T> glide(stiffness: Float = 280f, damping: Float = .84f): SpringSpec<T> =
 object Nav {
     var tab by mutableStateOf(0)
     var folder by mutableStateOf("All")
+    var hidden by mutableStateOf<Long?>(null)
+    var intro = false
     val seen = mutableSetOf<Long>()
     val cardBounds = mutableStateMapOf<Long, Rect>()
     val scrolls = List(5) { ScrollState(0) }
@@ -61,10 +64,12 @@ val LocalDirection = compositionLocalOf { 1 }
 /* HTML row entrance: translateY(-14px) scale(.94), 420ms, delay i*55, S2 */
 @Composable
 fun Modifier.cascade(index: Int): Modifier {
-    val p = remember { Animatable(0f) }
+    val p = remember { Animatable(if (Nav.intro) 1f else 0f) }
     LaunchedEffect(Unit) {
+        if (p.value == 1f) return@LaunchedEffect
         delay(ms(minOf(index, 12) * 55).toLong())
-        p.animateTo(1f, tween(ms(420), easing = HtmlS2))
+        p.animateTo(1f, tween(ms(420), easing = Ios))
+        Nav.intro = true
     }
     return graphicsLayer {
         val k = 1f - p.value

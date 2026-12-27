@@ -203,42 +203,37 @@ fun App(store: Store, incoming: Long? = null) {
     LaunchedEffect(open) {
         if (open != null) {
             morph.snapTo(0f)
-            morph.animateTo(1f, tween(ms(600), easing = Smooth))
+            morph.animateTo(1f, tween(ms(460), easing = Ios))
         } else if (last != null) {
-            morph.animateTo(0f, tween(ms(560), easing = Smooth))
+            morph.animateTo(0f, tween(ms(400), easing = Ios))
             last = null
         }
     }
+    Nav.hidden = shown
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Home(store) { open = it }
         val id = shown
-        if (id != null && (open != null || morph.value > 0f)) {
-            val p = morph.value
-            val bounds = Nav.cardBounds[id]
+        if (id != null) {
             val noteColor = Cards[store.notes.firstOrNull { it.id == id }?.color ?: 4]
             val paper = lerp(noteColor, Color(0xFFFDF8E6), .55f)
-            Box(Modifier.fillMaxSize()
-                .graphicsLayer {
-                    val b = bounds
-                    if (b != null) {
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
-                            (b.left + b.width / 2) / size.width, (b.top + b.height / 2) / size.height)
-                    }
-                    scaleX = .35f + .65f * p
-                    scaleY = .18f + .82f * p
-                    alpha = (.25f + .75f * p).coerceIn(0f, 1f)
+            /* the window grows from the card's exact rect to full screen; text never stretches */
+            fun rect(w: Float, h: Float): Rect {
+                val p = morph.value
+                val c = Nav.cardBounds[id] ?: Rect(w * .1f, h * .4f, w * .9f, h * .6f)
+                return Rect(c.left * (1 - p), c.top * (1 - p), c.right + (w - c.right) * p, c.bottom + (h - c.bottom) * p)
+            }
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                val r = rect(size.width, size.height)
+                val corner = Cfg.radius.dp.toPx() * (1f - morph.value)
+                shape = androidx.compose.foundation.shape.GenericShape { _, _ ->
+                    addRoundRect(androidx.compose.ui.geometry.RoundRect(r.left, r.top, r.right, r.bottom, androidx.compose.ui.geometry.CornerRadius(corner)))
                 }
-                .clip(RoundedCornerShape((Cfg.radius * (1f - p)).dp))
-                .background(lerp(noteColor, paper, p))) {
+                clip = true
+            }.drawBehind { drawRect(lerp(noteColor, paper, morph.value)) }) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
-                    /* HTML editor children: opacity 0 scale(.92) -> 1, delayed */
-                    val child = ((p - .3f) / .7f).coerceIn(0f, 1f)
-                    alpha = child
-                    scaleX = .92f + .08f * child
-                    scaleY = scaleX
-                }) {
-                    Editor(store, id) { open = null }
-                }
+                    translationY = rect(size.width, size.height).top
+                    alpha = ((morph.value - .15f) / .6f).coerceIn(0f, 1f)
+                }) { Editor(store, id) { open = null } }
             }
         }
     }
@@ -248,17 +243,17 @@ val LocalShatter = staticCompositionLocalOf<(Burst) -> Unit> { {} }
 
 @Composable
 fun Pill(text: String, on: Boolean, onHold: () -> Unit = {}, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (on) Color.White else Color(0xFF1D1D1D), label = "pill")
+    val bg by animateColorAsState(if (on) Color.White else Color(0xFF2C2C2E), label = "pill")
     val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) .95f else 1f, settle<Float>(stiffness = 600f, damping = .65f), label = "press")
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Box(Modifier.graphicsLayer { scaleX = press; scaleY = press }.height(48.dp).clip(CircleShape).background(bg).combinedClickable(touch, androidx.compose.foundation.LocalIndication.current, onClick = {
+    Box(Modifier.graphicsLayer { scaleX = press; scaleY = press }.height(40.dp).clip(CircleShape).background(bg).combinedClickable(touch, androidx.compose.foundation.LocalIndication.current, onClick = {
         if (Cfg.vibrate) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
         onClick()
     }, onLongClick = onHold)
         .padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = style(16, if (on) Color.Black else Color.White, 500))
+        Text(text, style = style(15, if (on) Color.Black else Color.White, 500))
     }
 }
 
@@ -340,9 +335,8 @@ fun Home(store: Store, open: (Long) -> Unit) {
                         2 -> inFolder.sortedBy { it.title.lowercase() }
                         else -> inFolder
                     }.sortedByDescending { it.pinned }
-                    var loading by remember { mutableStateOf(true) }
-                    LaunchedEffect(Unit) { delay(450); loading = false }
-                    if (loading) {
+                    var loading by remember { mutableStateOf(false) }
+                                        if (loading) {
                         val pulse = rememberInfiniteTransition(label = "skel")
                         val glow by pulse.animateFloat(.35f, .75f, infiniteRepeatable(tween(650, easing = EaseInOut), RepeatMode.Reverse), label = "glow")
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -358,7 +352,7 @@ fun Home(store: Store, open: (Long) -> Unit) {
                             Text("Tap + New to start one.", style = style(15, Color.Gray))
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy((-Cfg.overlap).dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy((12f - Cfg.overlap).dp)) {
                         list.forEachIndexed { i, n ->
                             key(n.id) {
                                 NoteCard(i + 1, n, "", { if (selected.isNotEmpty()) selected = if (n.id in selected) selected - n.id else selected + n.id else open(n.id) }, {
@@ -503,13 +497,14 @@ fun NoteCard(number: Int, n: Note, query: String, onOpen: () -> Unit, onDelete: 
     LaunchedEffect(Unit) { delay(1200); Nav.seen.add(n.id) }
     var swipeX by remember(n.id) { mutableStateOf(0f) }
     val cardColor by animateColorAsState(Cards[n.color], tween(ms(500), easing = EaseInOut), label = "cardTheme")
-    Row(Modifier.rise(number, if (number % 2 == 0) 4f else -4f, .78f, skip = shown)) {
+    Row {
         if (Cfg.numbers) Box(Modifier.padding(top = 18.dp, end = 10.dp).size(40.dp).clip(CircleShape).background(Color(0xFF222222)), Alignment.Center) {
             Text("$number", style = style(16))
         }
         Box(Modifier.weight(1f).height(Cfg.height.dp)
             .graphicsLayer {
-                val s = 1f + .025f * lift.value
+                alpha = if (Nav.hidden == n.id) 0f else 1f
+                val s = 1f - .03f * lift.value
                 scaleX = s; scaleY = s
                 translationX = swipeX
                 rotationZ = swipeX / 60f
@@ -526,16 +521,7 @@ fun NoteCard(number: Int, n: Note, query: String, onOpen: () -> Unit, onDelete: 
                     onDragCancel = { swipeX = 0f }
                 ) { _, amount -> swipeX = (swipeX + amount).coerceIn(-320f, 320f) }
             }
-            .shadow((16 * lift.value).dp, RoundedCornerShape(Cfg.radius.dp), ambientColor = Cfg.accent, spotColor = Cfg.accent)
             .clip(RoundedCornerShape(Cfg.radius.dp)).background(cardColor).border(if (selected) 4.dp else 0.dp, Color.White, RoundedCornerShape(Cfg.radius.dp))
-            .background(Brush.linearGradient(listOf(Color(0x80FFFFFF), Color.Transparent, Color(0x1C000000))))
-            .drawBehind {
-                /* HTML .orb: radial highlight bottom-right, partly off-card */
-                drawCircle(
-                    Brush.radialGradient(listOf(Color.White, Color(0x55FFFFFF), Color(0x30000000)),
-                        Offset(size.width - 30.dp.toPx(), size.height - 28.dp.toPx()), 54.dp.toPx()),
-                    54.dp.toPx(), Offset(size.width - 30.dp.toPx(), size.height - 28.dp.toPx()))
-            }
             .onGloballyPositioned { area = it.boundsInRoot(); Nav.cardBounds[n.id] = area }
             .drawWithContent { drawContent(); drawCircle(Color(0xCCE5383B), size.width * 1.2f * burn.value, Offset(size.width / 2, size.height / 3)) }
             .pointerInput(n.id) {
@@ -722,8 +708,6 @@ fun Editor(store: Store, id: Long, close: () -> Unit) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        Field(note.title, "Title", style(52, Ink), Modifier.fillMaxWidth(), maxLines = 2) { change(note.copy(title = it)) }
-        Spacer(Modifier.height(8.dp))
         fun wrap(mark: String, line: Boolean = false) {
             val text = note.body
             val a = minOf(field.selection.min, text.length)
@@ -734,9 +718,12 @@ fun Editor(store: Store, id: Long, close: () -> Unit) {
             field = TextFieldValue(result, androidx.compose.ui.text.TextRange(if (line) a + mark.length else b + mark.length))
             change(note.copy(body = result))
         }
-        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Field(note.title, "Title", style(52, Ink), Modifier.fillMaxWidth(), maxLines = 2) { change(note.copy(title = it)) }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth()) {
             val pieceBottom by remember(board) { derivedStateOf { board.pieces.maxOfOrNull { it.y } ?: 0f } }
-            val minHeight = with(LocalDensity.current) { (pieceBottom + 160f).toDp() }
+            val minHeight = with(LocalDensity.current) { (pieceBottom + 600f).toDp() }
             Box(Modifier.fillMaxWidth().heightIn(min = maxOf(300.dp, minHeight))) {
                 val look = style(Cfg.textSize.toInt(), Ink).copy(lineHeight = (Cfg.textSize * 1.6f).sp)
                 BasicTextField(if (field.text == note.body) field else TextFieldValue(note.body, androidx.compose.ui.text.TextRange(note.body.length)), { field = it; change(note.copy(body = it.text)) },
@@ -749,6 +736,7 @@ fun Editor(store: Store, id: Long, close: () -> Unit) {
                     }, textStyle = look, visualTransformation = Markup)
                 BoardLayer(board)
             }
+        }
         }
         AnimatedVisibility(field.selection.length > 0, enter = fadeIn(tween(ms(180), easing = EaseOut)) + slideInVertically(tween(ms(220), easing = EaseOut)) { it / 2 },
             exit = fadeOut(tween(ms(120), easing = EaseIn))) {
