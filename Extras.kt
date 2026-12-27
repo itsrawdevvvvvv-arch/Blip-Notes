@@ -52,6 +52,7 @@ object Cfg {
     var ruled by mutableStateOf(false)
     var speed by mutableStateOf(1f)
     var vibrate by mutableStateOf(true)
+    var reduceMotion by mutableStateOf(false)
     var numbers by mutableStateOf(true)
     var labels by mutableStateOf(true)
     var font by mutableStateOf(0)
@@ -76,6 +77,7 @@ object Cfg {
         val savedSpeed = p.getFloat("speed", 1f)
         speed = if (savedSpeed == .7f) 1f / .7f else if (savedSpeed == 1.4f) 1f / 1.4f else savedSpeed.coerceIn(.1f, 2f)
         vibrate = p.getBoolean("vibrate", true)
+        reduceMotion = p.getBoolean("reduceMotion", false)
         numbers = p.getBoolean("numbers", true)
         labels = p.getBoolean("labels", true)
         font = p.getInt("font", 0)
@@ -89,7 +91,7 @@ object Cfg {
         .putFloat("overlap", overlap).putFloat("height", height).putFloat("textSize", textSize)
         .putFloat("titleSize", titleSize).putFloat("titleWeight", titleWeight)
         .putInt("accent", accent.toArgb()).putInt("bg", bg.toArgb()).putInt("pattern", pattern)
-        .putBoolean("ruled", ruled).putFloat("speed", speed).putBoolean("vibrate", vibrate)
+        .putBoolean("ruled", ruled).putFloat("speed", speed).putBoolean("vibrate", vibrate).putBoolean("reduceMotion", reduceMotion)
         .putBoolean("numbers", numbers).putBoolean("labels", labels).putInt("font", font)
         .putString("cards", Cards.joinToString(",") { it.toArgb().toString() }).apply()
 
@@ -108,7 +110,7 @@ object Cfg {
     fun reset() {
         radius = 32f; overlap = 54f; height = 150f; textSize = 19f; titleSize = 58f; titleWeight = 400f
         accent = Color.White; bg = Color.Black; pattern = 0; ruled = false; speed = 1f
-        vibrate = true; numbers = true; labels = true; font = 0
+        vibrate = true; reduceMotion = false; numbers = true; labels = true; font = 0
         Cards.clear(); Cards.addAll(defaults); save()
     }
 }
@@ -258,10 +260,15 @@ fun Profile(store: Store) {
     Box(Modifier.cascade(7)) { Group("Motion and feel") {
         SpeedSlider()
         Choice("Vibration", listOf("On" to true, "Off" to false), Cfg.vibrate) { Cfg.vibrate = it }
+        Choice("Reduce motion (plain fades)", listOf("On" to true, "Off" to false), Cfg.reduceMotion) { Cfg.reduceMotion = it }
     } }
     Box(Modifier.cascade(8)) { Group("Voice typing") { VoiceSettings() } }
     Box(Modifier.cascade(9)) { Group("Backup") { BackupGroup(store) } }
-    Box(Modifier.cascade(10)) { Pill("Reset look to default", false) { Cfg.reset() } }
+    Box(Modifier.cascade(10)) { Group("App icon") {
+        Text("Put the decided Blip logo on your home screen as a shortcut. The app drawer icon changes with the workflow file.", style = style(14, Color.Gray), modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
+        Pill("Add Blip logo to home screen", true) { pinLogoShortcut(context) }
+    } }
+    Box(Modifier.cascade(11)) { Pill("Reset look to default", false) { Cfg.reset() } }
 }
 
 @Composable

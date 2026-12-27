@@ -10,6 +10,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -287,13 +288,16 @@ fun Home(store: Store, open: (Long) -> Unit) {
     var chat by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(0) }
     var tag by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
     BackHandler(chat) { chat = false }
     BackHandler(sheet || naming != null) { sheet = false; naming = null }
     BackHandler(tab != 0 && !chat && !sheet && naming == null) { tab = 0 }
+    BackHandler(selected.isNotEmpty()) { selected = emptySet() }
     LaunchedEffect(deleted) { if (deleted != null) { delay(4500); deleted = null } }
 
     CompositionLocalProvider(LocalShatter provides { b: Burst -> burst = b }) {
-    Box(Modifier.fillMaxSize().backdrop(drift)) {
+    val stepBack by animateFloatAsState(if (sheet) .96f else 1f, tween(ms(420), easing = EaseOut), label = "stepBack")
+    Box(Modifier.fillMaxSize().backdrop(drift).graphicsLayer { scaleX = stepBack; scaleY = stepBack }) {
         AnimatedContent(tab, label = "tab", transitionSpec = {
             val side = if (targetState > initialState) 1 else -1
             (slideInHorizontally(glide<IntOffset>(stiffness = 260f, damping = .86f)) { side * it / 6 } +
@@ -336,14 +340,31 @@ fun Home(store: Store, open: (Long) -> Unit) {
                         2 -> inFolder.sortedBy { it.title.lowercase() }
                         else -> inFolder
                     }.sortedByDescending { it.pinned }
-                    if (list.isEmpty()) Text("No notes here yet. Tap + New to start one.", style = style(16, Color.Gray), modifier = Modifier.padding(top = 8.dp))
+                    var loading by remember { mutableStateOf(true) }
+                    LaunchedEffect(Unit) { delay(450); loading = false }
+                    if (loading) {
+                        val pulse = rememberInfiniteTransition(label = "skel")
+                        val glow by pulse.animateFloat(.35f, .75f, infiniteRepeatable(tween(650, easing = EaseInOut), RepeatMode.Reverse), label = "glow")
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            repeat(3) { Box(Modifier.fillMaxWidth().height(110.dp).alpha(glow).clip(RoundedCornerShape(Cfg.radius.dp)).background(Color(0xFF232323))) }
+                        }
+                    } else if (list.isEmpty()) {
+                        val bob = rememberInfiniteTransition(label = "empty")
+                        val floatY by bob.animateFloat(0f, -12f, infiniteRepeatable(tween(1400, easing = EaseInOut), RepeatMode.Reverse), label = "floatY")
+                        Column(Modifier.fillMaxWidth().padding(top = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.graphicsLayer { translationY = floatY }) { LogoImage(84) }
+                            Spacer(Modifier.height(14.dp))
+                            Text("No notes here yet.", style = style(20, Color.White, 500))
+                            Text("Tap + New to start one.", style = style(15, Color.Gray))
+                        }
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy((-Cfg.overlap).dp)) {
                         list.forEachIndexed { i, n ->
                             key(n.id) {
-                                NoteCard(i + 1, n, "", { open(n.id) }) {
+                                NoteCard(i + 1, n, "", { if (selected.isNotEmpty()) selected = if (n.id in selected) selected - n.id else selected + n.id else open(n.id) }, {
                                     deleted = store.notes.indexOf(n) to n
                                     store.notes.remove(n); store.save()
-                                }
+                                }, { store.update(n.copy(pinned = !n.pinned)) }, n.id in selected, { selected = if (n.id in selected) selected - n.id else selected + n.id })
                             }
                         }
                     }
@@ -363,10 +384,10 @@ fun Home(store: Store, open: (Long) -> Unit) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         found.forEachIndexed { i, n ->
                             key(n.id) {
-                                NoteCard(i + 1, n, query, { open(n.id) }) {
+                                NoteCard(i + 1, n, query, { open(n.id) }, {
                                     deleted = store.notes.indexOf(n) to n
                                     store.notes.remove(n); store.save()
-                                }
+                                }, { store.update(n.copy(pinned = !n.pinned)) }, n.id in selected, { selected = if (n.id in selected) selected - n.id else selected + n.id })
                             }
                         }
                     }
@@ -427,6 +448,24 @@ fun Home(store: Store, open: (Long) -> Unit) {
             }
         }
 
+        AnimatedVisibility(selected.isNotEmpty(), Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+            enter = fadeIn(tween(ms(200), easing = EaseOut)) + slideInVertically(tween(ms(260), easing = EaseOut)) { it / 2 },
+            exit = fadeOut(tween(ms(140), easing = EaseIn))) {
+            Row(Modifier.clip(CircleShape).background(Color(0xFF1D1D1D)).padding(8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Box(Modifier.size(width = 54.dp, height = 40.dp)) {
+                    selected.take(3).forEachIndexed { i, id ->
+                        val c = Cards[store.notes.firstOrNull { it.id == id }?.color ?: 4]
+                        Box(Modifier.offset(x = (i * 10).dp).size(width = 34.dp, height = 40.dp)
+                            .graphicsLayer { rotationZ = (i - 1) * 8f }
+                            .clip(RoundedCornerShape(10.dp)).background(c))
+                    }
+                }
+                Text("${selected.size} selected", style = style(15, Color.White, 500))
+                Pill("Pin", false) { selected.forEach { id -> store.notes.firstOrNull { it.id == id }?.let { store.update(it.copy(pinned = true)) } }; selected = emptySet() }
+                Pill("Delete", false) { store.notes.removeAll { it.id in selected }; store.save(); selected = emptySet() }
+                Pill("Cancel", true) { selected = emptySet() }
+            }
+        }
         burst?.let { Shatter(it) { burst = null } }
         AnimatedVisibility(chat, enter = fadeIn(tween(ms(600)), initialAlpha = .99f), exit = fadeOut(tween(ms(450)), targetAlpha = .99f)) {
             Box(reveal(.92f, .05f)) { Assistant(store) { chat = false } }
@@ -452,7 +491,7 @@ fun Home(store: Store, open: (Long) -> Unit) {
     }
 
 @Composable
-fun NoteCard(number: Int, n: Note, query: String, onOpen: () -> Unit, onDelete: () -> Unit) {
+fun NoteCard(number: Int, n: Note, query: String, onOpen: () -> Unit, onDelete: () -> Unit, onPin: () -> Unit = {}, selected: Boolean = false, onLong: () -> Unit = {}) {
     var area by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val shatter = LocalShatter.current
     val scope = rememberCoroutineScope()
@@ -462,6 +501,8 @@ fun NoteCard(number: Int, n: Note, query: String, onOpen: () -> Unit, onDelete: 
     val remove by rememberUpdatedState(onDelete)
     val shown = n.id in Nav.seen
     LaunchedEffect(Unit) { delay(1200); Nav.seen.add(n.id) }
+    var swipeX by remember(n.id) { mutableStateOf(0f) }
+    val cardColor by animateColorAsState(Cards[n.color], tween(ms(500), easing = EaseInOut), label = "cardTheme")
     Row(Modifier.rise(number, if (number % 2 == 0) 4f else -4f, .78f, skip = shown)) {
         if (Cfg.numbers) Box(Modifier.padding(top = 18.dp, end = 10.dp).size(40.dp).clip(CircleShape).background(Color(0xFF222222)), Alignment.Center) {
             Text("$number", style = style(16))
@@ -470,9 +511,23 @@ fun NoteCard(number: Int, n: Note, query: String, onOpen: () -> Unit, onDelete: 
             .graphicsLayer {
                 val s = 1f + .025f * lift.value
                 scaleX = s; scaleY = s
+                translationX = swipeX
+                rotationZ = swipeX / 60f
+            }
+            .pointerInput(n.id) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        when {
+                            swipeX > 220f -> onPin()
+                            swipeX < -220f -> remove()
+                        }
+                        swipeX = 0f
+                    },
+                    onDragCancel = { swipeX = 0f }
+                ) { _, amount -> swipeX = (swipeX + amount).coerceIn(-320f, 320f) }
             }
             .shadow((16 * lift.value).dp, RoundedCornerShape(Cfg.radius.dp), ambientColor = Cfg.accent, spotColor = Cfg.accent)
-            .clip(RoundedCornerShape(Cfg.radius.dp)).background(Cards[n.color])
+            .clip(RoundedCornerShape(Cfg.radius.dp)).background(cardColor).border(if (selected) 4.dp else 0.dp, Color.White, RoundedCornerShape(Cfg.radius.dp))
             .background(Brush.linearGradient(listOf(Color(0x80FFFFFF), Color.Transparent, Color(0x1C000000))))
             .drawBehind {
                 /* HTML .orb: radial highlight bottom-right, partly off-card */
@@ -487,15 +542,16 @@ fun NoteCard(number: Int, n: Note, query: String, onOpen: () -> Unit, onDelete: 
                 detectTapGestures(
                     onPress = {
                         scope.launch { lift.animateTo(1f, settle<Float>(stiffness = 380f, damping = .7f)) }
-                        val job = scope.launch { delay(220); burn.animateTo(1f, tween(850)); shatter(Burst(area, Color(0xFFE5383B))); remove() }
                         tryAwaitRelease()
-                        job.cancel()
                         scope.launch { lift.animateTo(0f, tween(ms(220), easing = Smooth)) }
                         scope.launch { burn.animateTo(0f, tween(200)) }
                     },
-                    onLongPress = {},
+                    onLongPress = { onLong() },
                     onTap = { Nav.seen.add(n.id); tap() })
             }.padding(horizontal = 18.dp, vertical = 22.dp)) {
+            if (selected) Text("✓ Selected", style = style(14, Ink, 700), modifier = Modifier.align(Alignment.BottomEnd))
+            if (swipeX > 40f) Text(if (n.pinned) "Unpin" else "Pin", style = style(15, Ink, 600), modifier = Modifier.align(Alignment.CenterStart))
+            if (swipeX < -40f) Text("Delete", style = style(15, Color(0xFFE5383B), 600), modifier = Modifier.align(Alignment.CenterEnd))
             if (Cfg.labels) Text(n.folder, style = style(12, Ink.copy(alpha = .55f)), modifier = Modifier.align(Alignment.TopEnd))
             val coverImage = remember(n.cover) {
                 val file = java.io.File(n.cover)
@@ -550,14 +606,26 @@ fun Today(store: Store) {
         Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(10.dp).clip(CircleShape).background(Color(0xFFEEEEEE))) {
             Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(Cards[0]))
         }
+        if (store.tasks.isNotEmpty()) Row(Modifier.padding(top = 12.dp).fillMaxWidth(), Arrangement.SpaceBetween) {
+            store.tasks.forEach { t ->
+                val dot by animateColorAsState(if (t.done) Cards[2] else Color(0xFFDDDDDD), tween(ms(400), easing = EaseOut), label = "dot")
+                Box(Modifier.size(12.dp).clip(CircleShape).background(dot))
+            }
+        }
     }
     store.tasks.forEachIndexed { i, t ->
         Row(Modifier.cascade(i + 2).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val doneBg by animateColorAsState(if (t.done) Cards[2] else Color(0xFF1D1D1D), settle(stiffness = 400f, damping = .85f), label = "doneBg")
             val doneSpin by animateFloatAsState(if (t.done) 360f else 0f, tween(ms(450), easing = HtmlBounce), label = "doneSpin")
-            Box(Modifier.size(44.dp).graphicsLayer { rotationZ = doneSpin }.clip(CircleShape).background(doneBg).clickable {
+            var taskArea by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+            val shatter = LocalShatter.current
+            Box(Modifier.size(44.dp).graphicsLayer { rotationZ = doneSpin }.clip(CircleShape).background(doneBg)
+                .onGloballyPositioned { taskArea = it.boundsInRoot() }.clickable {
                 val j = store.tasks.indexOfFirst { it.id == t.id }
-                if (j >= 0) { store.tasks[j] = store.tasks[j].copy(done = !t.done); store.save() }
+                if (j >= 0) {
+                    store.tasks[j] = store.tasks[j].copy(done = !t.done); store.save()
+                    if (!t.done) shatter(Burst(taskArea, Cards[2]))
+                }
             }, Alignment.Center) { Text("${i + 1}", style = style(16, if (t.done) Color.Black else Color.White)) }
             Row(Modifier.padding(start = 12.dp).weight(1f).clip(RoundedCornerShape(26.dp)).background(Color(0xFF191919)).padding(20.dp)) {
                 Field(t.text, "Task", style(17, if (t.done) Color.Gray else Color.White), Modifier.weight(1f)) { text ->
@@ -682,8 +750,18 @@ fun Editor(store: Store, id: Long, close: () -> Unit) {
                 BoardLayer(board)
             }
         }
+        AnimatedVisibility(field.selection.length > 0, enter = fadeIn(tween(ms(180), easing = EaseOut)) + slideInVertically(tween(ms(220), easing = EaseOut)) { it / 2 },
+            exit = fadeOut(tween(ms(120), easing = EaseIn))) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.Center) {
+                Row(Modifier.clip(CircleShape).background(Color.Black).padding(6.dp), Arrangement.spacedBy(6.dp)) {
+                    Pill("Bold", false) { wrap("**") }
+                    Pill("Italic", false) { wrap("*") }
+                    Pill("Mark", false) { wrap("==") }
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) {
-            Text("${wordCount(note.body)} words", style = style(13, Color.Gray))
+            Text("${wordCount(note.body)} words · Saved ✓", style = style(13, Color.Gray))
             Text("Folder: ${note.folder.ifEmpty { "None" }}", style = style(13, Color.Gray), modifier = Modifier.clickable {
                 val all = listOf("") + store.folders
                 change(note.copy(folder = all[(all.indexOf(note.folder) + 1) % all.size]))
@@ -740,7 +818,21 @@ fun Editor(store: Store, id: Long, close: () -> Unit) {
             Pill("Save TXT", false) { saveText.launch("${note.title.ifEmpty { "note" }}.txt") }
             Pill("Save PNG", false) { saveImage.launch("${note.title.ifEmpty { "note" }}.png") }
             Pill("Share", false) { shareNote(context, note) }
-            Pill("Delete", false) { store.notes.removeAll { it.id == id }; store.save(); close() }
+            var holdP by remember { mutableStateOf(0f) }
+            Box(Modifier.height(48.dp).clip(CircleShape).background(Color(0xFF1D1D1D))
+                .pointerInput(Unit) {
+                    detectTapGestures(onPress = {
+                        val job = scope.launch {
+                            val start = System.currentTimeMillis()
+                            while (holdP < 1f) { holdP = ((System.currentTimeMillis() - start) / 900f).coerceIn(0f, 1f); delay(16) }
+                            store.notes.removeAll { it.id == id }; store.save(); close()
+                        }
+                        tryAwaitRelease(); job.cancel(); holdP = 0f
+                    })
+                }.padding(horizontal = 20.dp), Alignment.Center) {
+                if (holdP > 0f) Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(holdP).background(Color(0x66E5383B)))
+                Text(if (holdP > 0f) "Keep holding…" else "Hold to delete", style = style(16, Color.White, 500))
+            }
         } }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.Center) {
             Row(Modifier.clip(CircleShape).background(Color.Black).padding(horizontal = 6.dp, vertical = 3.dp), Arrangement.spacedBy(4.dp)) {

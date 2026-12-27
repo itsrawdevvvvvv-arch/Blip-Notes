@@ -31,7 +31,11 @@ val HtmlS2 = CubicBezierEasing(.3f, 1.45f, .4f, 1f)
 val HtmlBounce = CubicBezierEasing(.3f, 2f, .4f, 1f)
 val HtmlPill = CubicBezierEasing(.35f, 1.5f, .4f, 1f)
 val HtmlBar = CubicBezierEasing(.3f, 1.4f, .4f, 1f)
-fun ms(base: Int) = (base / Cfg.speed).toInt()
+/* reel tip: Reduce Motion gets a plain fade; reel tip: easing per part, not one curve */
+val EaseOut = CubicBezierEasing(0f, 0f, .2f, 1f)
+val EaseIn = CubicBezierEasing(.4f, 0f, 1f, 1f)
+val EaseInOut = CubicBezierEasing(.4f, 0f, .2f, 1f)
+fun ms(base: Int) = if (Cfg.reduceMotion) 1 else (base / Cfg.speed).toInt()
 
 /* one spring for everything that grows or settles: quick, with a little overshoot */
 fun <T> settle(stiffness: Float = 420f, damping: Float = .78f): SpringSpec<T> =
@@ -108,7 +112,7 @@ fun Modifier.rise(index: Int, tilt: Float = 0f, from: Float = .85f, wait: Int = 
 @Composable
 fun AnimatedVisibilityScope.reveal(x: Float, y: Float): Modifier {
     val p by transition.animateFloat(transitionSpec = {
-        if (targetState == EnterExitState.Visible) tween(ms(600), easing = Smooth) else tween(ms(520), easing = Smooth)
+        if (targetState == EnterExitState.Visible) tween(ms(600), easing = EaseOut) else tween(ms(380), easing = EaseIn)
     }, label = "reveal") { if (it == EnterExitState.Visible) 1f else 0f }
     return Modifier.graphicsLayer {
         transformOrigin = TransformOrigin(x, y)
