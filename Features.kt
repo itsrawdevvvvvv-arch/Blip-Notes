@@ -373,7 +373,12 @@ object AutoBackup {
     }
 }
 
-const val LOGO_B64 =
+/* Blip logo inside the app (launcher icon still needs the workflow paste) */
+@Composable
+fun LogoImage(sizeDp: Int) {
+    val image = remember {
+        try {
+            val bytes = Base64.decode(
         "iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAABspUlEQVR42u19d2Ac1bX+d++dmS3qkm2544JtXLABA6b33kLoIYQU" +
         "SOGXkPJSSF4aL7wkJKQQXuojQEKHUPIIoffeDMY0967epdWWmbn3/P6YsrOrlS3bq+o5yaDVrryzO3O/79R7DkMoBYWIogCiACIA" +
         "qp2fdjWgGQDGA7IMAAfYFABCKQUAEwEWAxgB5P6OONxfvLcGUAGgPO/54RAOEAOYHObPwQBKAqzNeZwjJsDqASIAjHNmAqhXCuTc" +
@@ -744,14 +749,8 @@ const val LOGO_B64 =
         "TiijDdTOaggCnHMGBmeWIRFBSgnLsogxliBCGwOrZ0JsJGWv44yvMmLGmkTC3FZaWtparCYcIQEMr/tQmk6nxwmhJijLnkhcmwZl" +
         "T2JMm0gkawFUg7FKknYVMRZlYAYRRRmD4C5Z8MDQi/5m/8G1OPr5DCGh9KOFC4k3O9BfsO4EIu/fedfUmZxEUEpCKVKMixSILJBK" +
         "g/NOxliXkrKDCa2RkWpk4I0A38KBBsl5SzTa2wLU9DDG9pibE7Z/7AtODjTH0ROLoUwvN01epsxkNWM8woSYyISIKtsaJ6UqBwMX" +
-        "Qp/MwIQiBZCcSIriYEQMnIix8YwhCuQsKFJKlTNQaUgCQRCzJOOsK3dJEgPBIqWaASIwDgYyudDq4TxBRFYDiJvgLAXwJg5ukjTr" 
-
-/* Blip logo inside the app (launcher icon still needs the workflow paste) */
-@Composable
-fun LogoImage(sizeDp: Int) {
-    val image = remember {
-        try {
-            val bytes = Base64.decode(LOGO_B64, Base64.DEFAULT)
+        "Qp/MwIQiBZCcSIriYEQMnIix8YwhCuQsKFJKlTNQaUgCQRCzJOOsK3dJEgPBIqWaASIwDgYyudDq4TxBRFYDiJvgLAXwJg5ukjTr" +
+        "heAZxY12g6gXEasTSKeAcamh2GAzmuT/A+s3i6PHzVVJAAAAAElFTkSuQmCC" , Base64.DEFAULT)
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let {
                 it.asImageBitmap()
             }
@@ -759,25 +758,4 @@ fun LogoImage(sizeDp: Int) {
     }
     if (image != null) androidx.compose.foundation.Image(image, "Blip Notes logo",
         Modifier.size(sizeDp.dp).clip(RoundedCornerShape((sizeDp * .24f).dp)))
-}
-
-/* decided logo as a home-screen shortcut (drawer icon needs the workflow paste) */
-fun pinLogoShortcut(context: android.content.Context) {
-    try {
-        if (android.os.Build.VERSION.SDK_INT < 26) return
-        val manager = context.getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
-        if (!manager.isRequestPinShortcutSupported) {
-            android.widget.Toast.makeText(context, "Launcher does not support shortcuts", android.widget.Toast.LENGTH_LONG).show(); return
-        }
-        val bytes = Base64.decode(LOGO_B64, Base64.DEFAULT)
-        val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        val intent = android.content.Intent(context, MainActivity::class.java).setAction(android.content.Intent.ACTION_MAIN)
-        val info = android.content.pm.ShortcutInfo.Builder(context, "blip-logo")
-            .setShortLabel("Blip Notes").setLongLabel("Blip Notes")
-            .setIcon(android.graphics.drawable.Icon.createWithBitmap(bitmap))
-            .setIntent(intent).build()
-        manager.requestPinShortcut(info, null)
-    } catch (e: Throwable) {
-        android.widget.Toast.makeText(context, "Could not add shortcut", android.widget.Toast.LENGTH_LONG).show()
-    }
 }
