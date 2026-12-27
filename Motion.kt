@@ -104,19 +104,6 @@ fun Modifier.rise(index: Int, tilt: Float = 0f, from: Float = .85f, wait: Int = 
     }
 }
 
-/* HTML AI chat reveal: clip-path circle(20px -> 160%) at the AI button, 600ms in, 450ms out */
-@Composable
-fun AnimatedVisibilityScope.circleReveal(x: Float, y: Float): Modifier {
-    val p by transition.animateFloat(transitionSpec = {
-        if (targetState == EnterExitState.Visible) tween(ms(600), easing = Smooth)
-        else tween(ms(450), easing = Smooth)
-    }, label = "circleReveal") { if (it == EnterExitState.Visible) 1f else 0f }
-    return Modifier.clip(GenericShape { size, _ ->
-        val radius = (20f + p * 1.6f * maxOf(size.width, size.height)).coerceAtLeast(0f)
-        addOval(Rect(size.width * x - radius, size.height * y - radius, size.width * x + radius, size.height * y + radius))
-    })
-}
-
 /* panels grow from the corner that opened them */
 @Composable
 fun AnimatedVisibilityScope.reveal(x: Float, y: Float): Modifier {
