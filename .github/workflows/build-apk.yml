@@ -2,7 +2,7 @@ name: Build Blip Notes APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, ios-ui]
 permissions:
   contents: write
 jobs:
