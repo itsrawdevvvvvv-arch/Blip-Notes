@@ -264,6 +264,10 @@ fun Profile(store: Store) {
     } }
     Box(Modifier.cascade(8)) { Group("Voice typing") { VoiceSettings() } }
     Box(Modifier.cascade(9)) { Group("Backup") { BackupGroup(store) } }
+    Box(Modifier.cascade(10)) { Group("App icon") {
+        Text("Put the decided Blip logo on your home screen as a shortcut. The app drawer icon changes with the workflow file.", style = style(14, Color.Gray), modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
+        Pill("Add Blip logo to home screen", true) { pinLogoShortcut(context) }
+    } }
     Box(Modifier.cascade(11)) { Pill("Reset look to default", false) { Cfg.reset() } }
 }
 
